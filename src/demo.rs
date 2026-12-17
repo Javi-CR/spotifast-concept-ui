@@ -7392,7 +7392,7 @@ mod tests {
         ctx.data_mut(|data| {
             data.insert_temp(
                 egui::Id::unique("settings-filter"),
-                "Appearance".to_string(),
+                "Visual style".to_string(),
             )
         });
         for _ in 0..3 {
@@ -7421,7 +7421,7 @@ mod tests {
         ctx.data_mut(|data| {
             data.insert_temp(
                 egui::Id::unique("settings-filter"),
-                "Appearance".to_string(),
+                "Visual style".to_string(),
             )
         });
         let mut palette = crate::theme::Palette::light();
@@ -7437,7 +7437,14 @@ mod tests {
             view_frame(&ctx, &mut app, vec![], App::frame_ui);
         }
         let painted = view_frame(&ctx, &mut app, vec![], App::frame_ui);
-        let picker = sidebar_text(&painted, "Follow system").center();
+        let theme_row = sidebar_text(&painted, "Theme");
+        let picker = painted
+            .iter()
+            .find(|(text, rect)| {
+                text == "Default" && (rect.center().y - theme_row.center().y).abs() < 25.0
+            })
+            .map(|(_, rect)| rect.center())
+            .expect("theme picker");
         view_frame(
             &ctx,
             &mut app,
@@ -7445,18 +7452,6 @@ mod tests {
             App::frame_ui,
         );
         let painted = view_frame(&ctx, &mut app, vec![], App::frame_ui);
-        let menu_y = |name: &str| {
-            painted
-                .iter()
-                .filter(|(text, rect)| text == name && rect.center().y > picker.y)
-                .map(|(_, rect)| rect.center().y)
-                .next()
-                .expect("theme menu entry")
-        };
-        assert!(menu_y("Follow system") < menu_y("Light"));
-        assert!(menu_y("Light") < menu_y("Dark"));
-        // Listed by name, without `.json`.
-        assert!(menu_y("Dark") < menu_y("local"));
         let custom = sidebar_text(&painted, "local").center();
         view_frame(
             &ctx,
@@ -7480,6 +7475,10 @@ mod tests {
             .unwrap()
             .1;
         assert_eq!(node.value(), Some("local"), "read out as shown");
+        let mode = accessible_node(&tree, "Mode", egui::accesskit::Role::ComboBox);
+        let mode = &tree.nodes.iter().find(|(id, _)| *id == mode).unwrap().1;
+        assert!(mode.is_disabled());
+        assert_eq!(mode.value(), Some("Light"));
         app.backend.shutdown();
     }
 
@@ -7539,83 +7538,24 @@ mod tests {
         );
     }
 
-    /// Follow system offers a light and a dark theme, each listing only the
-    /// palettes of its base; a fixed choice hides them (#619).
     #[test]
-    fn follow_system_offers_a_light_and_a_dark_theme_of_their_own_base() {
-        let (ctx, mut app) = accessible_app("theme-pair-picker");
+    fn visual_style_offers_one_theme_picker() {
+        let (ctx, mut app) = accessible_app("single-theme-picker");
         app.backend.shutdown();
         app.open(Page::Settings);
         ctx.data_mut(|data| {
             data.insert_temp(
                 egui::Id::unique("settings-filter"),
-                "Appearance".to_string(),
+                "Visual style".to_string(),
             )
         });
-        let theme = |filename: &str, palette| crate::theme::CustomTheme {
-            filename: filename.into(),
-            palette,
-        };
-        app.custom_themes = crate::theme::Catalog::preview(
-            vec![
-                theme("Latte.json", crate::theme::Palette::light()),
-                theme("Mocha.json", crate::theme::Palette::dark()),
-            ],
-            false,
-        );
-        for _ in 0..3 {
-            view_frame(&ctx, &mut app, vec![], App::frame_ui);
-        }
         let painted = view_frame(&ctx, &mut app, vec![], App::frame_ui);
-        let title = sidebar_text(&painted, "Light mode theme");
-        assert!(sidebar_text(&painted, "Dark mode theme").top() > title.top());
-        // The picker beside the title shows Spotifast's own Light.
-        let picker = painted
-            .iter()
-            .find(|(text, rect)| {
-                text == "Light" && (rect.center().y - title.center().y).abs() < 30.0
-            })
-            .map(|(_, rect)| rect.center())
-            .expect("light mode picker");
-        view_frame(
-            &ctx,
-            &mut app,
-            pointer_click(picker, egui::PointerButton::Primary),
-            App::frame_ui,
-        );
-        let painted = view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        sidebar_text(&painted, "Mode");
+        sidebar_text(&painted, "Theme");
         assert!(
-            painted.iter().all(|(text, _)| text != "Mocha"),
-            "a dark palette is not offered for light mode"
-        );
-        let latte = sidebar_text(&painted, "Latte").center();
-        view_frame(
-            &ctx,
-            &mut app,
-            pointer_click(latte, egui::PointerButton::Primary),
-            App::frame_ui,
-        );
-        assert_eq!(
-            app.settings
-                .theme_pair
-                .filename(fastframe_theme::Base::Light),
-            Some("Latte.json")
-        );
-        let tree = accessible_frame(&ctx, &mut app, vec![]);
-        let id = accessible_node(&tree, "Light mode theme", egui::accesskit::Role::ComboBox);
-        let node = &tree
-            .nodes
-            .iter()
-            .find(|(node_id, _)| *node_id == id)
-            .unwrap()
-            .1;
-        assert_eq!(node.value(), Some("Latte"), "read out as shown");
-
-        app.apply(Action::SetTheme(crate::settings::ThemeChoice::Dark), &ctx);
-        let painted = view_frame(&ctx, &mut app, vec![], App::frame_ui);
-        assert!(
-            painted.iter().all(|(text, _)| text != "Light mode theme"),
-            "a fixed theme has no light and dark themes"
+            painted
+                .iter()
+                .all(|(text, _)| !matches!(text.as_str(), "Light mode theme" | "Dark mode theme"))
         );
     }
 

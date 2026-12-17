@@ -167,7 +167,17 @@ impl ButtonStyle for SoftStyle {
             theme.secondary.background
         };
         let text = if state.selected {
-            theme.background
+            // The selected pill has its own solid fill, so its inverted
+            // text should not inherit the window backdrop's transparency.
+            if theme.background.a() == 0 {
+                if theme.dark {
+                    Color32::BLACK
+                } else {
+                    Color32::WHITE
+                }
+            } else {
+                crate::visual_style::with_alpha(theme.background, 255)
+            }
         } else {
             theme.foreground
         };

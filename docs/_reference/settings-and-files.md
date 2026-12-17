@@ -13,6 +13,7 @@ Spotifast follows each platform's conventions. On Linux:
 | What | Where | Safe to delete? |
 | --- | --- | --- |
 | Settings | `~/.config/spotifast/settings.json` | Yes, you lose preferences |
+| Window backdrop and appearance switches | `~/.config/spotifast/visual-style.json` | Yes, these choices return to their defaults |
 | Winamp and Windows Media Player skins | `~/.config/spotifast/skins/` | Yes, you add them again |
 | MilkDrop presets | `~/.config/spotifast/milkdrop/` | Yes, you fetch them again |
 | Spotify grants (available since 0.8.0) | System credential store | Use Sign out in Settings |
@@ -392,7 +393,7 @@ main fields are:
 | `custom_theme` | `null` | Selected JSON filename from the `themes` folder |
 | `custom_theme_cache` | absent | Last accepted custom palette; preserves appearance if its file is missing or invalid |
 | `system_theme_cache` | absent | Last accepted Omarchy palette for Follow system; retained across restarts |
-| `theme_pair` | absent | The themes Follow system uses in light and dark mode: `{"light": {"filename": "Catppuccin Latte.json", "palette": {...}}, "dark": {...}}`. Each `palette` is the last accepted copy of that file's colours. A missing side, or the whole field, is Spotifast's own Light or Dark; it is written only once you choose one |
+| `theme_pair` | absent | Legacy per-mode palettes. Existing choices still work with Follow system. Selecting Default in Theme clears them |
 | `accent_from_art` | `true` | Tint pages with album art, and colour the player bar visualizer with the cover's colours |
 | `player_bar_vis` | `off` | Since 0.11.0: what moves behind the player bar while a song plays on this computer: `off`, `spectrum` or `waveform` |
 | `player_bar_vis_click` | `true` | Allow clicks on empty player bar space to cycle visualizer modes |
@@ -577,6 +578,29 @@ refresh in the background.
 **Recommended for you** is seeded with your top songs. Until Spotify has top
 songs for your account, which takes some listening, Home leaves the shelf out.
 
+## Visual style
+
+**Settings → Visual style** contains **Mode**, **Theme**, and switches for
+playlist cover tint, player bar tint, and the shadow under the top bar. Select
+a theme to switch to its light or dark mode. Select **Default** to return to
+your previous mode.
+
+With the Windows title bar on Windows 11 22H2 or later, **Windows interface**
+offers **Default** and **Acrylic**. It changes the background of the existing
+window and uses the same reveal as a theme change. With Acrylic selected, the
+slider adjusts transparency from 0% to 100% while you drag it. Move it right
+to show more of the Windows blur through the page, panels and controls.
+Use **Card opacity** to adjust the Settings cards, control backgrounds and
+library highlights independently of the window backdrop. With the default
+dark theme, the slider's 100% corresponds to 20% fill opacity. A selected
+custom theme uses the full opacity range in either mode. The player bar's
+cover tint works with either window background.
+
+The window backdrop, transparency, card opacity and switches are saved in `visual-style.json`
+beside `settings.json`. Older local builds' `personalizar.json` is read when
+the new file is absent. The old Soft and Transparent presets load as 45% and
+70%. Mode and theme continue to live in `settings.json`.
+
 ## Custom themes
 
 Since 0.11.0, Spotifast puts eight palettes in the `themes` folder beside
@@ -589,29 +613,18 @@ the folder records which it has already put there.
 
 To make your own, add JSON files to the `themes` folder.
 Run `spotifast reload-themes` if the app is already open, then select it
-under **Settings → Appearance → Theme**, where it is listed by its filename
+under **Settings → Visual style → Theme**, where it is listed by its filename
 without `.json`.
 The default is **Follow system**. It uses your desktop’s light/dark appearance,
 or the current Omarchy palette on an Omarchy desktop. On Linux,
 the light/dark appearance comes from the desktop portal's `color-scheme`
 setting (GNOME, KDE and Flatpak), and since 0.10.0, the app follows
 it when it changes. Saved Dark,
-Light and custom choices are preserved when updating. The picker starts with
-**Follow system**, **Light**, and **Dark**, then a separator. **Omarchy** comes
-next when the integration is available, followed by the other local palettes.
+Light and custom choices are preserved when updating. The single **Theme**
+picker starts with **Default**, followed by Omarchy when available and the
+other local palettes.
 Themes change colors and keep the app's existing fonts.
 
-While **Follow system** is selected, two more pickers appear below the Theme
-row: **Light mode theme** and **Dark mode theme**. Each starts with
-Spotifast's own **Light** or **Dark**, then lists the palettes whose `base`
-matches: only light palettes for light mode and only dark ones for dark
-mode, because the base also decides whether the standard controls are drawn
-light or dark, and they follow the system. Spotifast then shows one or the
-other as your system switches between light and dark, while it stays open
-and without interrupting playback. Your choices are kept when you pick a
-single theme and come back when you choose Follow system again. On an
-Omarchy desktop, Follow system uses the Omarchy palette instead, which
-already follows your desktop theme, so the two pickers are not shown.
 **How to make a theme**, beside the picker, opens this section. The
 **Open themes folder** icon button beside the picker creates the folder if
 needed and opens it in your file
@@ -687,7 +700,7 @@ prepared without reapplying your desktop theme. New installations use
 **Follow system**, so Omarchy colours apply automatically on the first launch
 and track later theme changes. An existing explicit Dark, Light or custom
 choice stays selected. Choose **Follow system** or **Omarchy** under
-**Settings → Appearance → Theme** to follow Omarchy instead.
+**Settings → Visual style → Theme** to follow Omarchy instead.
 
 Since 0.10.2, portable archives and Cargo builds follow Omarchy too: Spotifast
 reads the palette Omarchy rendered for it, or renders the template itself from
@@ -729,7 +742,7 @@ omarchy hook install theme-set contrib/omarchy/spotifast-theme
 ```
 
 Apply a theme through Omarchy's theme picker, then select **Omarchy** in
-Spotifast's **Settings → Appearance → Theme** once. Later Omarchy changes update
+Spotifast's **Settings → Visual style → Theme** once. Later Omarchy changes update
 that palette while music keeps playing. Turn off album-art tinting if every
 page should keep the theme's fixed colors.
 

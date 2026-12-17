@@ -127,13 +127,11 @@ You can rename it in Settings.
 
 ## Match your desktop theme
 
-Open **Settings → Appearance → Theme** and choose **Light**, **Dark**, or
+Open **Settings → Visual style → Mode** and choose **Light**, **Dark**, or
 **Follow system**. Follow system matches your desktop's appearance.
 
-With Follow system, **Light mode theme** and **Dark mode theme** below it
-pick the theme for each: for example Catppuccin Latte while your computer is
-light and Catppuccin while it is dark. Spotifast switches between them as
-your computer does, without interrupting the music.
+Choose a palette in **Theme** to use its light or dark mode automatically.
+Choose **Default** in **Theme** to return to your previous mode.
 
 On Omarchy, Spotifast matches your desktop theme from the first time you open
 it; the AUR package also installs the theme hook. Choose **Follow system** or **Omarchy**, then change your

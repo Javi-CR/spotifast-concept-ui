@@ -43,6 +43,14 @@ impl Entry {
             &self.uri
         }
     }
+
+    fn title_font(&self, size: f32, acrylic: bool) -> egui::FontId {
+        if acrylic && matches!(&self.page, Page::Playlist(_) | Page::LikedSongs) {
+            theme::semibold(size)
+        } else {
+            theme::medium(size)
+        }
+    }
 }
 
 /// The context a library row plays, matching the cover play button and the
@@ -1591,7 +1599,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                             text_right,
                             rect.center().y,
                             &entry.name,
-                            theme::medium(13.5),
+                            entry.title_font(13.5, app.visual_style.applied.is_some()),
                             name_color,
                         );
                     } else {
@@ -1632,7 +1640,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                             text_right,
                             rect.center().y - 9.0,
                             &entry.name,
-                            theme::medium(14.0),
+                            entry.title_font(14.0, app.visual_style.applied.is_some()),
                             name_color,
                         );
                         crate::bidi::paint_line(
@@ -1916,7 +1924,7 @@ fn library_grid(
                                     vec2(text_width, 18.0),
                                 ),
                                 &entry.name,
-                                theme::medium(13.5),
+                                entry.title_font(13.5, app.visual_style.applied.is_some()),
                                 if playing {
                                     palette.accent
                                 } else {

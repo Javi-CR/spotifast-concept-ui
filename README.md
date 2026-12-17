@@ -151,6 +151,7 @@ The complete guide lives at **[spotifast.rocks](https://spotifast.rocks/)**.
 | You want to… | Read |
 |---|---|
 | Sign in, set up playback, or configure themes, fonts, and proxies | [Getting started](https://spotifast.rocks/getting-started/) |
+| Choose a mode, theme, or Windows acrylic backdrop | [Visual style](docs/_reference/settings-and-files.md#visual-style) |
 | Learn shortcuts, command-line controls, and updates | [Everyday use](https://spotifast.rocks/using-spotifast/) |
 | Check storage sizes, clear cached audio and find stored files | [Settings and files](https://spotifast.rocks/settings-and-files/) |
 | Understand scrolling performance and reduce loading delays | [Make it even faster](https://spotifast.rocks/make-it-even-faster/) |

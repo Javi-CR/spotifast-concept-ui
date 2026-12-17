@@ -13,7 +13,8 @@ use crate::util;
 use super::widgets::{PlaylistChecks, SliderEvent, thin_slider, thin_slider_at};
 
 /// How much of the playing art's tint the bar's fill carries.
-const TINT_STRENGTH: f32 = 0.12;
+const TINT_STRENGTH: f32 = 0.25;
+const LIGHT_ACRYLIC_TINT_STRENGTH: f32 = 0.48;
 /// How long the bar takes to cross over to a new song's tint.
 const TINT_FADE_SECONDS: f32 = 0.45;
 const TINT_SESSION_ID: &str = "player-bar-tint-session";
@@ -46,7 +47,18 @@ pub(crate) fn end_tint_session(ctx: &egui::Context) {
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let fill = eased_fill(ui.ctx(), palette.panel, app.now_playing_tint());
+    let tint = if app.visual_style.preferences.player_tint {
+        app.now_playing_tint()
+    } else {
+        None
+    };
+    let target = tint_target(
+        palette.panel,
+        tint,
+        app.visual_style.applied.is_some(),
+        palette.dark,
+    );
+    let fill = eased_fill(ui.ctx(), target);
     egui::Panel::bottom("player-bar")
         .exact_size(theme::PLAYER_BAR_HEIGHT)
         .resizable(false)
@@ -391,10 +403,27 @@ fn waveform(
     }
 }
 
-/// Ease the final fill's RGB. Untinted custom panels keep their alpha while
-/// the colour returns to the panel colour.
-fn eased_fill(ctx: &egui::Context, panel: Color32, tint: Option<Color32>) -> Color32 {
-    let target = tint.map_or(panel, |tint| super::blend(panel, tint, TINT_STRENGTH));
+fn tint_target(panel: Color32, tint: Option<Color32>, acrylic: bool, dark: bool) -> Color32 {
+    let Some(tint) = tint else {
+        return panel;
+    };
+    if !acrylic {
+        return super::blend(panel, tint, TINT_STRENGTH);
+    }
+    let base = crate::visual_style::with_alpha(panel, 255);
+    let color = if dark {
+        super::blend(base, tint, TINT_STRENGTH)
+    } else {
+        // Linear-light mixing with a white panel washes out the cover colour
+        // before Windows composites the fill over its backdrop.
+        let tint = crate::visual_style::with_alpha(tint, 255);
+        base.lerp_to_gamma(tint, LIGHT_ACRYLIC_TINT_STRENGTH)
+    };
+    crate::visual_style::with_alpha(color, panel.a())
+}
+
+/// Ease the final fill's RGB while keeping the target opacity.
+fn eased_fill(ctx: &egui::Context, target: Color32) -> Color32 {
     // Color32 stores premultiplied RGB, so interpolate unmultiplied channels.
     let [r, g, b, _] = target.to_srgba_unmultiplied();
     // A new pass after sign-out gets new ids without clearing other animations.
@@ -811,13 +840,24 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     }
 
     let disc = slot(widths[2]);
+    // The glyph sits on an opaque disc. Its contrast must be independent
+    // of how much of the desktop shows through the window fill.
+    let play_foreground = if palette.window.a() == 0 {
+        if palette.dark {
+            Color32::BLACK
+        } else {
+            Color32::WHITE
+        }
+    } else {
+        crate::visual_style::with_alpha(palette.window, 255)
+    };
     if loading || app.any_play_pending() {
         let mut cell = centered(ui, disc);
         theme::circle_spinner(
             &mut cell,
             36.0,
             palette.text,
-            palette.window,
+            play_foreground,
             &gettext(app.locale, "Loading…"),
         );
     } else {
@@ -836,7 +876,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
             36.0,
             palette.text,
             hover,
-            palette.window,
+            play_foreground,
             &if playing {
                 gettext(app.locale, "Pause")
             } else {
@@ -1256,10 +1296,23 @@ mod player_bar_tint_tests {
                 time: Some(time),
                 ..Default::default()
             },
-            |ui| fill = eased_fill(ui.ctx(), panel, tint),
+            |ui| fill = eased_fill(ui.ctx(), tint_target(panel, tint, false, true)),
         );
         output.textures_delta.clear();
         fill
+    }
+
+    #[test]
+    fn light_acrylic_shows_more_cover_colour_at_the_same_opacity() {
+        let panel = Color32::from_white_alpha(134);
+        let art = Color32::from_rgb(80, 45, 210);
+        let previous = tint_target(panel, Some(art), true, true);
+        let stronger = tint_target(panel, Some(art), true, false);
+        let [_, old_green, old_blue, _] = previous.to_srgba_unmultiplied();
+        let [_, green, blue, alpha] = stronger.to_srgba_unmultiplied();
+        assert!(blue.saturating_sub(green) > old_blue.saturating_sub(old_green));
+        assert_eq!(alpha, panel.a());
+        assert_eq!(tint_target(panel, None, true, false), panel);
     }
 
     #[test]
