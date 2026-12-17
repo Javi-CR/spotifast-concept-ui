@@ -552,7 +552,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.sidebar_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(Frame::new().fill(palette.panel).inner_margin(Margin {
+        .frame(Frame::new().fill(crate::visual_style::shell::panel(app, palette.panel)).inner_margin(Margin {
             left: 12,
             right: 8,
             top,

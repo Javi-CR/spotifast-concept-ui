@@ -92,6 +92,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         );
     }
+    crate::visual_style::shell::background(app, ui);
     player_bar::show(app, ui);
     if app.lyrics_fullscreen.is_some() {
         lyrics::fullscreen(app, ui);
@@ -268,6 +269,7 @@ where
 fn page_tint(app: &mut App) -> Option<Color32> {
     let page = app.page().clone();
     let image = match &page {
+        Page::Playlist(_) if !app.visual_style.effects().playlist_tint => return None,
         Page::Playlist(id) => app
             .playlist_pages
             .get(id)
@@ -318,7 +320,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let tint = page_tint(app);
     egui::CentralPanel::default()
-        .frame(Frame::new().fill(palette.window))
+        .frame(Frame::new().fill(crate::visual_style::shell::panel(app, palette.window)))
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let page = app.page().clone();
@@ -338,7 +340,21 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                 if app.album_pages.get(id).is_some_and(|page| page.prerelease.is_some()));
             // Countdown pages own their hero gradient. The generic artwork wash
             // otherwise leaves an unrelated color band behind the search bar.
-            if !countdown && let Some((top, bottom)) = header_wash(&palette, overview, tint) {
+            let wash = if app.visual_style.applied.is_some()
+                && let Some(art) = tint
+            {
+                // This wash sits above the already painted translucent page.
+                let alpha = if overview { 42 } else { 92 };
+                Some((
+                    crate::visual_style::with_alpha(art, alpha),
+                    Color32::TRANSPARENT,
+                ))
+            } else {
+                header_wash(&palette, overview, tint)
+            };
+            if app.visual_style.preferences.enabled {
+                crate::visual_style::shell::page(app, ui, rect, if countdown { Some(Color32::TRANSPARENT) } else { tint }, overview, scrolled);
+            } else if !countdown && let Some((top, bottom)) = wash {
                 widgets::paint_vertical_gradient(ui, header_rect(rect, scrolled), top, bottom);
             }
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
@@ -404,12 +420,14 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             app.page_scroll = Some((page_key, scroll.state.clamped_offset().y));
             ui.ctx()
                 .data_mut(|data| data.insert_temp(scrolled_id, scroll.state.clamped_offset().y));
-            header_shadow(
-                ui,
-                scroll.inner_rect,
-                scroll.state.clamped_offset().y,
-                palette.dark,
-            );
+            if app.visual_style.effects().header_shadow {
+                header_shadow(
+                    ui,
+                    scroll.inner_rect,
+                    scroll.state.clamped_offset().y,
+                    palette.dark,
+                );
+            }
         });
 }
 

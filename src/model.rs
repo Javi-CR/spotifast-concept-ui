@@ -1406,6 +1406,8 @@ pub enum Action {
     InstallUpdate,
     SettingsChanged,
     SetTheme(crate::settings::ThemeChoice),
+    SetVisualStyle(crate::visual_style::Preferences),
+    ClearCustomTheme,
     /// Draw the interface in this language from the next frame on.
     SetLanguage(crate::settings::LanguageChoice),
     OpenThemesFolder,

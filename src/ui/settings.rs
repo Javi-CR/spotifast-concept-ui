@@ -32,14 +32,14 @@ pub(crate) fn row_matches(needle: &str, title: &str, description: &str) -> bool 
 
 /// Text shared by section selection and the rendered row. Conditional rows
 /// participate only on the platforms and account states where they exist.
-pub(super) struct RowText<'a> {
-    title: std::borrow::Cow<'a, str>,
+pub(crate) struct RowText<'a> {
+    pub(crate) title: std::borrow::Cow<'a, str>,
     description: std::borrow::Cow<'a, str>,
     available: bool,
 }
 
 impl<'a> RowText<'a> {
-    pub(super) fn new(
+    pub(crate) fn new(
         title: impl Into<std::borrow::Cow<'a, str>>,
         description: impl Into<std::borrow::Cow<'a, str>>,
     ) -> Self {
@@ -50,7 +50,7 @@ impl<'a> RowText<'a> {
         }
     }
 
-    pub(super) fn when(mut self, available: bool) -> Self {
+    pub(crate) fn when(mut self, available: bool) -> Self {
         self.available = available;
         self
     }
@@ -139,12 +139,12 @@ const RELEASE_NOTES_URL: &str = concat!(
 /// shared desktop layer Spotifast is built on, so it is named there by name.
 const FASTFRAME_URL: &str = "https://fastframe.dev";
 
-fn section_matches(needle: &str, title: &str, rows: &[RowText<'_>]) -> bool {
+pub(crate) fn section_matches(needle: &str, title: &str, rows: &[RowText<'_>]) -> bool {
     let needle = needle.trim().to_lowercase();
     rows.iter().any(|row| row.matches(&needle, title))
 }
 
-pub(super) fn filtered_row(
+pub(crate) fn filtered_row(
     ui: &mut egui::Ui,
     palette: &Palette,
     needle: &str,
@@ -171,7 +171,7 @@ pub(super) fn filtered_note(
 }
 
 /// `filtered_row` for a control that needs `control_width` points.
-fn filtered_row_sized(
+pub(crate) fn filtered_row_sized(
     ui: &mut egui::Ui,
     palette: &Palette,
     needle: &str,
@@ -358,9 +358,10 @@ fn skin_part(
     ui.add_space(14.0);
 }
 
-fn section(
+pub(crate) fn section(
     ui: &mut egui::Ui,
     palette: &Palette,
+    card_opacity: Option<u8>,
     title: &str,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
@@ -368,11 +369,10 @@ fn section(
     theme::text(ui, title, theme::bold(18.0), palette.text);
     ui.add_space(8.0);
     Frame::new()
-        .fill(
-            palette
-                .surface
-                .gamma_multiply(if palette.dark { 0.7 } else { 1.0 }),
-        )
+        .fill(crate::visual_style::settings_card_fill(
+            palette,
+            card_opacity,
+        ))
         .stroke(Stroke::new(1.0, palette.outline))
         .corner_radius(CornerRadius::same(theme::RADIUS + 2))
         // Every row leaves 10 points below itself for the next one, so the
@@ -463,15 +463,11 @@ pub(super) fn spotify_access_control(app: &mut App, ui: &mut egui::Ui) {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    let card_opacity = app.visual_style.settings_card_opacity();
     let palette = app.palette;
     let locale = app.locale;
     ui.add_space(8.0);
-    theme::text(
-        ui,
-        gettext(locale, "Settings"),
-        theme::bold(28.0),
-        palette.text,
-    );
+    crate::visual_style::ui::heading(app, ui);
     ui.add_space(4.0);
     #[cfg(feature = "demo")]
     if let Some(filter) = app.winamp.demo_settings_filter.take() {
@@ -501,7 +497,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .data(|data| data.get_temp::<bool>(proxy_dirty_id))
         .unwrap_or(false);
     let mut changed = false;
-    let mut any_visible = false;
+    let mut any_visible = crate::visual_style::ui::show(app, ui, &needle);
     let soloist = gettext(locale, "Spotify Soloist");
     let soloist_rows = super::soloist::rows(app);
     let soloist_keywords = row_matches(
@@ -517,7 +513,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         } else {
             needle.as_str()
         };
-        section(ui, &palette, &soloist, |ui| {
+        section(ui, &palette, card_opacity, &soloist, |ui| {
             super::soloist::settings(app, ui, rows_needle, &soloist, &soloist_rows);
         });
     }
@@ -586,7 +582,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ];
     if section_matches(&needle, &account, &account_rows) {
         any_visible = true;
-        section(ui, &palette, &account, |ui| {
+        section(ui, &palette, card_opacity, &account, |ui| {
             if row_matches(&needle, &format!("{sign_out} {account}"), "") {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 14.0;
@@ -857,7 +853,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     if section_matches(&needle, &playback, &playback_rows) {
         any_visible = true;
-        section(ui, &palette, &playback, |ui| {
+        section(ui, &palette, card_opacity, &playback, |ui| {
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[0], |ui| {
                 if let Some(label) = action {
                     if theme::pill_button(ui, &palette, &label, true).clicked() {
@@ -1326,12 +1322,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         pair_row(fastframe_theme::Base::Light),
         pair_row(fastframe_theme::Base::Dark),
     ];
+    appearance_rows[0].available = !app.visual_style.preferences.enabled;
     for index in [8, 9, 10] {
         appearance_rows[index].available &= visualizers;
     }
     if section_matches(&needle, &appearance, &appearance_rows) {
         any_visible = true;
-        section(ui, &palette, &appearance, |ui| {
+        section(ui, &palette, card_opacity, &appearance, |ui| {
             // Wide enough for the theme's two buttons side by side.
             let theme_buttons_width = theme::soft_button_width(ui, &theme_guide)
                 + theme::soft_button_width(ui, &themes_folder)
@@ -1676,7 +1673,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if section_matches(&needle, &proxy, &proxy_rows) {
         any_visible = true;
         ui.push_id("proxy-settings", |ui| {
-    section(ui, &palette, &proxy, |ui| {
+    section(ui, &palette, card_opacity, &proxy, |ui| {
         widgets::setting_row(
             ui,
             &palette,
@@ -1846,7 +1843,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ];
     if section_matches(&needle, &mini_player, &mini_rows) {
         any_visible = true;
-        section(ui, &palette, &mini_player, |ui| {
+        section(ui, &palette, card_opacity, &mini_player, |ui| {
             filtered_row(ui, &palette, &needle, &mini_player, &mini_rows[0], |ui| {
                 if theme::pill_button(ui, &palette, &gettext(locale, "Switch to it"), true)
                     .clicked()
@@ -2145,7 +2142,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ];
     if visualizers && section_matches(&needle, "MilkDrop", &milkdrop_rows) {
         any_visible = true;
-        section(ui, &palette, "MilkDrop", |ui| {
+        section(ui, &palette, card_opacity, "MilkDrop", |ui| {
             filtered_row(ui, &palette, &needle, "MilkDrop", &milkdrop_rows[0], |ui| {
                 let mut open = app.settings.milkdrop_open;
                 if widgets::switch(ui, &palette, &milkdrop_window, &mut open).changed() {
@@ -2278,7 +2275,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ];
     if audio_processing && section_matches(&needle, &equalizer, &equalizer_rows) {
         any_visible = true;
-        section(ui, &palette, &equalizer, |ui| {
+        section(ui, &palette, card_opacity, &equalizer, |ui| {
             filtered_row(
                 ui,
                 &palette,
@@ -2401,7 +2398,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             };
             row.title = format!("{} · {size}", row.title).into();
         }
-        section(ui, &palette, &storage, |ui| {
+        section(ui, &palette, card_opacity, &storage, |ui| {
             filtered_row(ui, &palette, &needle, &storage, &storage_rows[0], |ui| {
                 if theme::soft_button(
                     ui,
@@ -2469,7 +2466,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ];
     if section_matches(&needle, &updates, &update_rows) {
         any_visible = true;
-        section(ui, &palette, &updates, |ui| {
+        section(ui, &palette, card_opacity, &updates, |ui| {
             filtered_row(ui, &palette, &needle, &updates, &update_rows[0], |ui| {
                 if widgets::switch(
                     ui,
@@ -2519,7 +2516,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ];
     if section_matches(&needle, &about, &about_rows) {
         any_visible = true;
-        section(ui, &palette, &about, |ui| {
+        section(ui, &palette, card_opacity, &about, |ui| {
             ui.horizontal(|ui| {
                 let (logo, _) = ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::hover());
                 theme::logo(ui, logo.center(), 40.0);

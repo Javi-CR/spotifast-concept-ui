@@ -436,6 +436,7 @@ pub struct App {
     pub(crate) storage_usage: crate::storage::Usage,
     pub(crate) clearing_audio_cache: bool,
     pub settings: Settings,
+    pub visual_style: crate::visual_style::VisualStyle,
     /// Proxy policy actually handed to network workers. Manual form edits are
     /// drafts until Apply (or Sign in), so unrelated downloads and engine
     /// restarts must not observe them early.
@@ -730,7 +731,6 @@ pub struct App {
     saved_recordings: HashSet<String>,
     /// Optimistic library writes that a stale contains response must not undo.
     saved_writes: HashMap<String, bool>,
-    pub accents: HashMap<String, Color32>,
     /// Each cover's colours, as read from the art, by the same URL.
     art_palettes: HashMap<String, Vec<[u8; 3]>>,
     accent_pending: HashSet<String>,
@@ -1325,12 +1325,14 @@ impl App {
             .unwrap_or(Page::Home);
 
         let palette = settings.fixed_palette().unwrap_or_else(Palette::dark);
+        let visual_style = crate::visual_style::VisualStyle::load(&dirs.config);
         let mut app = Self {
             custom_themes: theme::Catalog::default(),
             storage_usage: crate::storage::Usage::default(),
             clearing_audio_cache: false,
             dirs,
             settings,
+            visual_style,
             applied_proxy,
             applied_proxy_preferences,
             pending_proxy_preferences: HashMap::new(),
@@ -1503,7 +1505,6 @@ impl App {
             playlist_availability: HashMap::new(),
             saved_recordings: HashSet::new(),
             saved_writes: HashMap::new(),
-            accents: HashMap::new(),
             art_palettes: HashMap::new(),
             accent_pending: HashSet::new(),
             accent_missing: HashSet::new(),
@@ -1685,6 +1686,9 @@ impl App {
     /// Per-window setup: fonts, icons, loaders, theme. Called every time a
     /// window is (re)created around this long-lived application state.
     pub fn attach(&mut self, ctx: &egui::Context) {
+        self.visual_style.applied = None;
+        self.visual_style.applied_card_opacity = None;
+        self.theme_transition = fastframe_theme::Transition::default();
         theme::install(ctx);
         ctx.add_bytes_loader(std::sync::Arc::new(self.backend.art().clone()));
         ctx.add_image_loader(std::sync::Arc::new(self.backend.art().scaler()));
@@ -2819,7 +2823,7 @@ impl App {
         }
         let now = self.now_playing()?;
         let url = now.art_small.or(now.art_url)?;
-        self.accents.get(&url).copied()
+        self.cached_art_tint(&url)
     }
 
     /// The playing art's colours, the accent first, for the visualizer.
@@ -2832,10 +2836,17 @@ impl App {
         self.art_palettes.get(&url).map(Vec::as_slice)
     }
 
+    fn cached_art_tint(&self, url: &str) -> Option<Color32> {
+        // The cover colours belong to the art. Adapt the tint to the
+        // current palette without dropping those colours on theme changes.
+        let &color = self.art_palettes.get(url)?.first()?;
+        Some(self.palette.tint_from_art(color))
+    }
+
     pub fn tint_for(&mut self, url: Option<&str>) -> Option<Color32> {
         let url = url?;
-        if let Some(color) = self.accents.get(url) {
-            return Some(*color);
+        if let Some(color) = self.cached_art_tint(url) {
+            return Some(color);
         }
         // Pages ask every frame: a cover found to have no colour is not read
         // again, and one that could not be read waits before the next try,
@@ -3187,12 +3198,10 @@ impl App {
                     match palette {
                         Ok(palette) => {
                             self.accent_failed.remove(&url);
-                            if let Some(&color) = palette.first() {
-                                let tint = self.palette.tint_from_art(color);
-                                self.art_palettes.insert(url.clone(), palette);
-                                self.accents.insert(url, tint);
-                            } else {
+                            if palette.is_empty() {
                                 self.accent_missing.insert(url);
+                            } else {
+                                self.art_palettes.insert(url, palette);
                             }
                         }
                         Err(_) => {
@@ -5966,20 +5975,52 @@ impl App {
             }
         }
         let dark = ctx.theme() == egui::Theme::Dark;
-        let palette = self.custom_palette(dark).unwrap_or_else(|| {
+        let base_palette = self.custom_palette(dark).unwrap_or_else(|| {
             if dark {
                 Palette::dark()
             } else {
                 Palette::light()
             }
         });
-        if self.applied_dark != Some(dark) || self.palette != palette {
+        let mut palette = base_palette;
+        let acrylic = self.visual_style.acrylic();
+        let custom_theme_applied =
+            self.settings.custom_theme.is_some() && self.settings.custom_theme_cache.is_some();
+        let card_opacity = acrylic.map(|_| {
+            crate::visual_style::card_alpha(
+                dark,
+                custom_theme_applied,
+                self.visual_style.preferences.card_opacity,
+            )
+        });
+        if let Some((level, opacity)) = acrylic.zip(card_opacity) {
+            level.apply(&mut palette);
+            crate::visual_style::apply_card_surfaces(&mut palette, opacity);
+        }
+        let backdrop_changed = self.visual_style.applied.is_some() != acrylic.is_some();
+        let controls_changed = self.visual_style.applied != acrylic
+            || self.visual_style.applied_card_opacity != card_opacity;
+        if self.applied_dark != Some(dark) || self.palette != palette || controls_changed {
+            let only_opacity_changed = controls_changed
+                && !backdrop_changed
+                && self.applied_dark == Some(dark)
+                && self
+                    .visual_style
+                    .applied
+                    .zip(self.visual_style.applied_card_opacity)
+                    .is_some_and(|(previous, opacity)| {
+                        let mut previous_palette = base_palette;
+                        previous.apply(&mut previous_palette);
+                        crate::visual_style::apply_card_surfaces(&mut previous_palette, opacity);
+                        previous_palette == self.palette
+                    });
             // The first colours need no reveal, and the mini player's window
             // is drawn by its skin.
             if self.reveal_theme_changes
                 && !self.motion.reduced()
                 && self.applied_dark.is_some()
                 && !self.settings.winamp_window
+                && !only_opacity_changed
             {
                 self.theme_transition.begin(ctx);
                 if self.theme_transition.holding(ctx) {
@@ -5987,14 +6028,22 @@ impl App {
                 }
             }
             self.palette = palette;
+            self.visual_style.applied = acrylic;
+            self.visual_style.applied_card_opacity = card_opacity;
+            if backdrop_changed {
+                ctx.request_repaint();
+            }
             theme::apply(ctx, &self.palette);
             crate::motion::apply(ctx, self.motion.reduced());
             self.applied_dark = Some(dark);
-            self.accents.clear();
-            self.accent_pending.clear();
-            self.accent_missing.clear();
-            self.accent_failed.clear();
         }
+    }
+
+    #[cfg(windows)]
+    pub fn wants_acrylic_backdrop(&self, native_active: bool) -> bool {
+        self.visual_style.acrylic().is_some()
+            || self.visual_style.applied.is_some()
+            || (native_active && self.theme_transition.active())
     }
 
     fn handle_tray(&mut self) {
@@ -14351,6 +14400,34 @@ impl App {
                 ctx.set_theme(self.theme_preference());
                 self.apply_theme(ctx);
             }
+            Action::SetVisualStyle(preferences) => {
+                let previous = self.visual_style.preferences;
+                if previous != preferences {
+                    if previous.backdrop != preferences.backdrop || previous.enabled != preferences.enabled {
+                        self.visual_style.failed = false;
+                    }
+                    self.visual_style.preferences = preferences;
+                    if !self.offline {
+                        match serde_json::to_vec_pretty(&preferences) {
+                            Ok(bytes) => self.files.write(
+                                &crate::visual_style::Preferences::path(&self.dirs.config),
+                                bytes,
+                                fastframe_file::Access::Default,
+                            ),
+                            Err(error) => log::warn!("Cannot encode visual style: {error}"),
+                        }
+                    }
+                    ctx.request_repaint();
+                }
+            }
+            Action::ClearCustomTheme => {
+                self.settings.custom_theme = None;
+                self.settings.custom_theme_cache = None;
+                self.settings.theme_pair = Default::default();
+                self.mark_settings_dirty();
+                ctx.set_theme(self.theme_preference());
+                self.apply_theme(ctx);
+            }
             Action::SetLanguage(choice) => {
                 self.settings.language = choice;
                 self.locale = choice.resolve();
@@ -15755,6 +15832,16 @@ impl App {
         self.pixels_per_point = ctx.pixels_per_point();
         self.refresh_frame_now();
         self.apply_theme(ctx);
+        if self.visual_style.composited {
+            // This surface can show alpha even when the selected style is
+            // opaque. Paint the backing in the same frame as the palette.
+            let backing = if self.visual_style.applied.is_some() {
+                egui::Color32::TRANSPARENT
+            } else {
+                crate::visual_style::with_alpha(self.palette.panel, 255)
+            };
+            ui.painter().rect_filled(ui.max_rect(), 0, backing);
+        }
         let autoscroll_on = crate::autoscroll::enabled(self.settings.middle_click_autoscroll);
         self.autoscroll.begin(ctx, autoscroll_on);
         if self.autoscroll.active() {
@@ -15817,7 +15904,14 @@ impl App {
         if let Some(wait) = self.next_accent_retry(Instant::now()) {
             ctx.request_repaint_after(wait);
         }
+        let revealing_opaque_backdrop = self.visual_style.composited
+            && self.visual_style.applied.is_none()
+            && self.theme_transition.active();
         self.theme_transition.paint(ctx);
+        if revealing_opaque_backdrop && !self.theme_transition.active() {
+            // The shell can restore the native frame after the last reveal frame.
+            ctx.request_repaint();
+        }
         self.frame_now = None;
     }
 
@@ -27069,6 +27163,79 @@ mod tests {
             assert!(Instant::now() < deadline, "theme worker did not finish");
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    #[test]
+    fn visual_style_applies_acrylic_without_switching_windows() {
+        use crate::visual_style::{AcrylicLevel, Backdrop};
+
+        let mut app = headless_app();
+        let ctx = egui::Context::default();
+        app.offline = true;
+        app.reveal_theme_changes = false;
+        app.visual_style.available = true;
+        app.apply(Action::SetTheme(ThemeChoice::Light), &ctx);
+        let mut preferences = app.visual_style.preferences;
+        preferences.enabled = true;
+        preferences.backdrop = Backdrop::Acrylic;
+        preferences.acrylic = AcrylicLevel::new(100);
+        app.apply(Action::SetVisualStyle(preferences), &ctx);
+        app.apply_theme(&ctx);
+        assert_eq!(app.visual_style.applied, Some(preferences.acrylic));
+        assert!(!app.palette.dark);
+        assert!(app.palette.window.a() < 255);
+        assert!(app.palette.surface.a() < 255);
+        assert!(!app.switch_intent);
+
+        let window_alpha = app.palette.window.a();
+        let cover_url = "https://i.scdn.co/image/now-playing";
+        let cover_color = [210, 48, 130];
+        app.local = LocalState {
+            connected: true,
+            playback: Playback::Playing,
+            track: Some(crate::player::LocalTrack {
+                uri: "spotify:track:now-playing".into(),
+                art_small_url: Some(cover_url.into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        app.handle_backend_events(vec![Event::Accent {
+            url: cover_url.into(),
+            palette: Ok(vec![cover_color]),
+        }]);
+        let light_tint = Some(Palette::light().tint_from_art(cover_color));
+        assert_eq!(app.now_playing_tint(), light_tint);
+        preferences.acrylic = AcrylicLevel::new(50);
+        app.apply(Action::SetVisualStyle(preferences), &ctx);
+        app.apply_theme(&ctx);
+        assert!(app.palette.window.a() > window_alpha);
+        assert_eq!(app.now_playing_tint(), light_tint);
+
+        preferences.enabled = false;
+        app.apply(Action::SetVisualStyle(preferences), &ctx);
+        app.apply_theme(&ctx);
+        assert_eq!(app.visual_style.preferences.backdrop, Backdrop::Acrylic);
+        assert_eq!(app.visual_style.applied, None);
+        assert_eq!(app.palette, Palette::light());
+        assert_eq!(app.now_playing_tint(), light_tint);
+        assert!(!app.switch_intent);
+
+        app.apply(Action::SetTheme(ThemeChoice::Dark), &ctx);
+        assert_eq!(
+            app.now_playing_tint(),
+            Some(Palette::dark().tint_from_art(cover_color))
+        );
+
+        app.custom_themes = theme::Catalog::preview(
+            vec![theme::CustomTheme {
+                filename: "light.json".into(),
+                palette: Palette::light(),
+            }],
+            false,
+        );
+        app.apply(Action::SetCustomTheme("light.json".into()), &ctx);
+        assert_eq!(app.now_playing_tint(), light_tint);
     }
 
     #[test]

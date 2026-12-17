@@ -648,6 +648,8 @@ pub(crate) fn run() -> eframe::Result<()> {
         #[cfg(feature = "demo")]
         let creator_shot = shot.clone();
         let mini = lease.peek(MiniWindow::wanted);
+        #[cfg(windows)]
+        let composited = mini.is_none() && !fastframe_titlebar::enabled();
         let geometry = lease.peek(main_geometry);
         let locale = lease.peek(|app| app.locale);
         #[cfg(feature = "demo")]
@@ -666,6 +668,15 @@ pub(crate) fn run() -> eframe::Result<()> {
         };
         #[cfg(not(feature = "demo"))]
         let options = native_options(false, mini, None, geometry);
+        #[cfg(windows)]
+        let options = {
+            let mut options = options;
+            if composited {
+                // Glow needs an alpha-capable surface from the first frame.
+                options.viewport = options.viewport.with_transparent(true);
+            }
+            options
+        };
         let options = profile_options(options, window_file.clone());
         #[cfg(windows)]
         let thumbbar_enabled = desktop_surfaces && options.viewport.taskbar != Some(false);
@@ -725,6 +736,13 @@ pub(crate) fn run() -> eframe::Result<()> {
                     spotifast::window::skip_x11_taskbar(handle.as_raw());
                 }
             }
+            #[cfg(windows)]
+            {
+                use spotifast::visual_style::windows::WindowBackdrop;
+                app.visual_style.composited = composited;
+                app.visual_style.available = composited && WindowBackdrop::supported(cc);
+                app.visual_style.failed = false;
+            }
             app.attach(&cc.egui_ctx);
             #[cfg(windows)]
             let thumbbar = {
@@ -747,6 +765,8 @@ pub(crate) fn run() -> eframe::Result<()> {
                 recovery_checked: false,
                 #[cfg(windows)]
                 thumbbar,
+                #[cfg(windows)]
+                backdrop: Default::default(),
                 #[cfg(feature = "demo")]
                 shot: creator_shot.clone(),
                 #[cfg(feature = "demo")]
@@ -1342,6 +1362,8 @@ struct Shell {
     recovery_checked: bool,
     #[cfg(windows)]
     thumbbar: spotifast::thumbbar::ThumbBar,
+    #[cfg(windows)]
+    backdrop: spotifast::visual_style::windows::WindowBackdrop,
     /// A pending `--demo-shot` capture, if this is a screenshot run.
     #[cfg(feature = "demo")]
     shot: Option<Shot>,
@@ -1395,6 +1417,18 @@ impl Shell {
             }
         }
         app.background_frame(ctx);
+        #[cfg(windows)]
+        if app.visual_style.available
+            && !app.visual_style.failed
+            && !self.backdrop.update(
+                frame,
+                app.wants_acrylic_backdrop(self.backdrop.active()),
+                app.palette.dark,
+            )
+        {
+            app.visual_style.failed = true;
+            ctx.request_repaint();
+        }
         #[cfg(windows)]
         self.thumbbar
             .sync(app.thumb_state(ctx.system_theme() != Some(egui::Theme::Light)));
@@ -1565,10 +1599,9 @@ impl eframe::App for Shell {
         self.stalls = stalls;
     }
 
-    /// The mini player's window is see-through where the skin leaves it
-    /// out; the big window paints itself over eframe's own ground.
+    /// The skin or visual style paints the backing of alpha-capable windows.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if self.app.settings.winamp_window {
+        if self.app.settings.winamp_window || self.app.visual_style.composited {
             [0.0; 4]
         } else {
             egui::Color32::from_rgba_unmultiplied(12, 12, 12, 180).to_normalized_gamma_f32()
