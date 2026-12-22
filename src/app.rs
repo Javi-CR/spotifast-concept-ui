@@ -5863,6 +5863,9 @@ impl App {
     /// Called at launch or by the local reload command. Construction and window
     /// attachment never scan theme files.
     pub fn load_custom_themes(&mut self, waker: &Waker) {
+        if cfg!(windows) {
+            return;
+        }
         let waker = waker.clone();
         // The saved choices are read first: the one palette, and Follow
         // system's light and dark ones.
@@ -5884,6 +5887,9 @@ impl App {
     }
 
     fn poll_custom_themes(&mut self, ctx: &egui::Context) {
+        if cfg!(windows) {
+            return;
+        }
         // The themes folder or Omarchy's current theme changed on disk.
         if self.custom_themes.needs_reload() {
             self.actions.push(Action::ReloadThemes);
@@ -5943,6 +5949,7 @@ impl App {
         match self.settings.theme {
             ThemeChoice::Dark => egui::ThemePreference::Dark,
             ThemeChoice::Light => egui::ThemePreference::Light,
+            ThemeChoice::System if cfg!(windows) => egui::ThemePreference::Dark,
             ThemeChoice::System => egui::ThemePreference::System,
         }
     }
@@ -5973,6 +5980,7 @@ impl App {
                 Palette::light()
             }
         });
+        let palette = self.settings.surfaces.apply(palette);
         if self.applied_dark != Some(dark) || self.palette != palette {
             // The first colours need no reveal, and the mini player's window
             // is drawn by its skin.
@@ -14684,6 +14692,16 @@ impl App {
                     self.push_winamp_level(ctx);
                 }
             }
+            Action::SetSurfaces(surfaces) => {
+                self.settings.surfaces = surfaces;
+                self.mark_settings_dirty();
+                // A colour picker or slider can change on every pointer movement.
+                let reveal = self.reveal_theme_changes;
+                self.reveal_theme_changes = false;
+                self.apply_theme(ctx);
+                self.reveal_theme_changes = reveal;
+                ctx.request_repaint();
+            }
             Action::SetCustomTitlebar(custom) => {
                 if self.settings.custom_titlebar != custom {
                     self.settings.custom_titlebar = custom;
@@ -15726,6 +15744,14 @@ impl App {
         // One frame at 60 Hz.
         if enabled && active {
             _ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
+    }
+
+    pub(crate) fn caption(&self) -> &str {
+        if self.window_title.is_empty() {
+            "Spotifast"
+        } else {
+            &self.window_title
         }
     }
 

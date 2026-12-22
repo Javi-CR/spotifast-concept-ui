@@ -266,7 +266,7 @@ pub const PLAYER_BAR_HEIGHT: f32 = 88.0;
 /// has to suit the other, or the window would jump on the swap.
 pub const SIDE_PANEL_MIN_WIDTH: f32 = 280.0;
 pub const TOP_BAR_HEIGHT: f32 = 56.0;
-pub const CUSTOM_TOP_BAR_HEIGHT: f32 = 48.0;
+pub const CUSTOM_TOP_BAR_HEIGHT: f32 = 44.0;
 
 /// Keep the custom Windows header close to its 36-point caption controls.
 /// Linux's custom title bar keeps the ordinary height.

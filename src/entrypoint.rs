@@ -509,7 +509,7 @@ pub(crate) fn run() -> eframe::Result<()> {
         settings.device_name = name;
     }
     fastframe_titlebar::init();
-    fastframe_titlebar::set_enabled(settings.custom_titlebar);
+    fastframe_titlebar::set_enabled(cfg!(windows) || settings.custom_titlebar);
     // Colour emoji: the fonts are found off this thread. A demo capture
     // draws every picture in the frame that shows it.
     #[cfg(feature = "demo")]
@@ -747,6 +747,8 @@ pub(crate) fn run() -> eframe::Result<()> {
                 recovery_checked: false,
                 #[cfg(windows)]
                 thumbbar,
+                #[cfg(windows)]
+                backdrop: None,
                 #[cfg(feature = "demo")]
                 shot: creator_shot.clone(),
                 #[cfg(feature = "demo")]
@@ -948,8 +950,8 @@ fn native_options(
                 .with_fullsize_content_view(true)
                 .with_titlebar_shown(false)
                 .with_title_shown(false)
-                // Windows has no equivalent to macOS's floating traffic lights.
-                // Removing its decorations lets the app surface fill the window.
+                // The integrated header shares the same surface as the library.
+                .with_transparent(cfg!(windows))
                 .with_decorations(main_window_decorated(fastframe_titlebar::enabled()))
                 .with_inner_size(size)
                 .with_min_inner_size(inner_size.unwrap_or(spotifast::window::MAIN_MIN_SIZE))
@@ -1334,6 +1336,58 @@ mod native_window_tests {
     }
 }
 
+/// Cached per native window. Changes to content sliders do not touch DWM.
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq)]
+struct Backdrop {
+    material: spotifast::surfaces::Material,
+    dark: bool,
+}
+
+#[cfg(windows)]
+impl Backdrop {
+    fn apply(self, window: raw_window_handle::Win32WindowHandle) -> bool {
+        use spotifast::surfaces::Material;
+        use windows_sys::Win32::Graphics::Dwm::{
+            DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+            DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+            DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+        };
+        use windows_sys::Win32::UI::Controls::MARGINS;
+        let hwnd = window.hwnd.get() as windows_sys::Win32::Foundation::HWND;
+        let set = |attribute: i32, value: i32| {
+            // SAFETY: the current frame owns this HWND. Each attribute below
+            // reads a single 32-bit value synchronously on the window thread.
+            unsafe {
+                DwmSetWindowAttribute(
+                    hwnd,
+                    attribute as u32,
+                    std::ptr::from_ref(&value).cast(),
+                    std::mem::size_of::<i32>() as u32,
+                ) >= 0
+            }
+        };
+        set(DWMWA_USE_IMMERSIVE_DARK_MODE, i32::from(self.dark));
+        let kind = match self.material {
+            Material::Off => DWMSBT_NONE,
+            Material::Mica => DWMSBT_MAINWINDOW,
+            Material::Acrylic => DWMSBT_TRANSIENTWINDOW,
+        };
+        let active = set(DWMWA_SYSTEMBACKDROP_TYPE, kind) && kind != DWMSBT_NONE;
+        let edge = if active { -1 } else { 0 };
+        let margins = MARGINS {
+            cxLeftWidth: edge,
+            cxRightWidth: edge,
+            cyTopHeight: edge,
+            cyBottomHeight: edge,
+        };
+        // SAFETY: DWM borrows the margins only for the duration of this call.
+        let extended = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) >= 0 };
+        set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
+        active && extended
+    }
+}
+
 /// The eframe adapter around the long-lived [`app::App`]: delegates frames
 /// and, when the window goes away, hands the state back for the next window.
 struct Shell {
@@ -1342,6 +1396,8 @@ struct Shell {
     recovery_checked: bool,
     #[cfg(windows)]
     thumbbar: spotifast::thumbbar::ThumbBar,
+    #[cfg(windows)]
+    backdrop: Option<Backdrop>,
     /// A pending `--demo-shot` capture, if this is a screenshot run.
     #[cfg(feature = "demo")]
     shot: Option<Shot>,
@@ -1556,6 +1612,22 @@ impl eframe::App for Shell {
         // Taken out for the pass, so the logic can borrow the whole shell.
         let mut stalls = std::mem::take(&mut self.stalls);
         stalls.logic(|| self.run_logic(ctx, frame));
+        #[cfg(windows)]
+        if !self.app.settings.winamp_window {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let next = Backdrop {
+                material: self.app.settings.surfaces.material,
+                dark: self.app.palette.dark,
+            };
+            if self.backdrop != Some(next)
+                && let Ok(handle) = frame.window_handle()
+                && let RawWindowHandle::Win32(window) = handle.as_raw()
+            {
+                let available = next.apply(window);
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique("system-backdrop"), available));
+                self.backdrop = Some(next);
+            }
+        }
         self.stalls = stalls;
     }
 
@@ -1568,7 +1640,7 @@ impl eframe::App for Shell {
     /// The mini player's window is see-through where the skin leaves it
     /// out; the big window paints itself over eframe's own ground.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if self.app.settings.winamp_window {
+        if cfg!(windows) || self.app.settings.winamp_window {
             [0.0; 4]
         } else {
             egui::Color32::from_rgba_unmultiplied(12, 12, 12, 180).to_normalized_gamma_f32()

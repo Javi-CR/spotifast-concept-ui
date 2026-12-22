@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 pub mod artist;
 pub mod collection;
+mod desktop;
 pub(crate) mod devices;
 mod dialogs;
 pub(crate) mod friends;
@@ -92,23 +93,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         );
     }
-    player_bar::show(app, ui);
     if app.lyrics_fullscreen.is_some() {
+        player_bar::show(app, ui);
         lyrics::fullscreen(app, ui);
+    } else if cfg!(windows) {
+        desktop::show(app, ui);
     } else {
+        player_bar::show(app, ui);
         if app.settings.sidebar_visible {
             sidebar::show(app, ui);
         }
-        if app.show_queue_panel {
-            queue::side_panel(app, ui);
-        }
-        if app.show_lyrics_panel {
-            lyrics::side_panel(app, ui);
-        }
-        if app.show_friends_panel {
-            friends::side_panel(app, ui);
-        }
-        central(app, ui);
+        pages(app, ui);
     }
     keep_room_for_panels(app, ctx);
     devices::popup(app, ctx);
@@ -123,13 +118,24 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 /// The main window's narrowest width with these panels open: their least
 /// widths and the page's.
 fn main_min_width(page: f32, sidebar: bool, right_panel: bool) -> f32 {
-    let sidebar = if sidebar { SIDEBAR_MIN_WIDTH } else { 0.0 };
+    let sidebar = if sidebar {
+        SIDEBAR_MIN_WIDTH
+    } else if cfg!(windows) && right_panel {
+        sidebar::RAIL_WIDTH
+    } else {
+        0.0
+    };
     let right = if right_panel {
         theme::SIDE_PANEL_MIN_WIDTH
     } else {
         0.0
     };
-    (sidebar + right + page).max(crate::window::MAIN_MIN_SIZE[0])
+    let margin = if cfg!(windows) && right_panel {
+        desktop::GUTTER * 2.
+    } else {
+        0.
+    };
+    (sidebar + right + page + margin).max(crate::window::MAIN_MIN_SIZE[0])
 }
 
 /// The sidebar's narrowest width.
@@ -314,11 +320,25 @@ fn page_tint(app: &mut App) -> Option<Color32> {
     }
 }
 
+fn pages(app: &mut App, ui: &mut egui::Ui) {
+    if app.show_queue_panel {
+        queue::side_panel(app, ui);
+    }
+    if app.show_lyrics_panel {
+        lyrics::side_panel(app, ui);
+    }
+    if app.show_friends_panel {
+        friends::side_panel(app, ui);
+    }
+    central(app, ui);
+}
+
 fn central(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let tint = page_tint(app);
+    let editing = cfg!(windows) && matches!(app.page(), Page::Settings);
+    let tint = if editing { None } else { page_tint(app) };
     egui::CentralPanel::default()
-        .frame(Frame::new().fill(palette.window))
+        .frame(Frame::new().fill(desktop::panel_fill(palette.window)))
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let page = app.page().clone();
@@ -338,15 +358,27 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                 if app.album_pages.get(id).is_some_and(|page| page.prerelease.is_some()));
             // Countdown pages own their hero gradient. The generic artwork wash
             // otherwise leaves an unrelated color band behind the search bar.
-            if !countdown && let Some((top, bottom)) = header_wash(&palette, overview, tint) {
-                widgets::paint_vertical_gradient(ui, header_rect(rect, scrolled), top, bottom);
+            if !editing
+                && !countdown
+                && let Some((top, bottom)) = header_wash(&palette, overview, tint)
+            {
+                let wash = header_rect(rect, scrolled);
+                if cfg!(windows) {
+                    desktop::wash(ui, rect, wash, top, overview);
+                } else {
+                    widgets::paint_vertical_gradient(ui, wash, top, bottom);
+                }
             }
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
             // egui fades a scrolled page's edge into the panel's plain
             // colour, which shows as a pale band over a cover's tint; the
             // page casts a shadow under the header instead.
             ui.spacing_mut().scroll.fade.strength = 0.0;
-            topbar::show(app, ui);
+            if cfg!(windows) {
+                topbar::page_search(app, ui);
+            } else {
+                topbar::show(app, ui);
+            }
             // One banner at a time: a song that will not play matters more
             // than a slow app, which waits its turn.
             if app.dialog.is_none() && page != Page::Settings {
@@ -677,12 +709,13 @@ pub(super) fn window_controls_reservation(
     lyrics: bool,
     topbar_width: f32,
 ) -> WindowControlsReservation {
-    controls_reservation(
-        fastframe_titlebar::footprint(ctx, theme::CUSTOM_TOP_BAR_HEIGHT),
-        queue,
-        lyrics,
-        topbar_width,
-    )
+    // On Windows the navigation strip always owns the caption buttons.
+    let footprint = if cfg!(windows) && (queue || lyrics) {
+        fastframe_titlebar::Footprint::default()
+    } else {
+        fastframe_titlebar::footprint(ctx, theme::CUSTOM_TOP_BAR_HEIGHT)
+    };
+    controls_reservation(footprint, queue, lyrics, topbar_width)
 }
 
 /// Draws the caption buttons over the window's top corners in the palette's

@@ -1461,8 +1461,9 @@ pub enum Action {
     SetSkinScale(u8),
     ToggleWinampOnTop,
     SetWinampTaskbar(bool),
-    /// Windows: draw Spotifast's own title bar instead of the standard one.
+    /// Linux: draw Spotifast's own title bar instead of the standard one.
     SetCustomTitlebar(bool),
+    SetSurfaces(crate::surfaces::Surfaces),
     OpenSkinsFolder,
     /// Pick the folder a playlist's local files play from.
     ChooseLocalFilesFolder,

@@ -56,6 +56,9 @@ fn lead_id() -> egui::Id {
 /// both badges as icons. Counting them even while they are away keeps the
 /// panels and the window from changing width as they come and go.
 pub fn least_width(ctx: &egui::Context) -> f32 {
+    if cfg!(windows) {
+        return 400.;
+    }
     let lead = ctx
         .data(|data| data.get_temp(lead_id()))
         .unwrap_or(LEAD_GUESS);
@@ -176,7 +179,11 @@ fn nav_button(
         } else {
             egui::Color32::from_black_alpha(20)
         };
-        ui.painter().circle_filled(rect.center(), 16.0, fill);
+        if !cfg!(windows) {
+            ui.painter().circle_filled(rect.center(), 16.0, fill);
+        } else if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 8., palette.surface_hover);
+        }
         let color = if !enabled {
             palette.dim
         } else if response.hovered() || response.has_focus() {
@@ -200,8 +207,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let width = ui.available_width();
     let mut window_controls = super::window_controls_reservation(
         ui.ctx(),
-        app.show_queue_panel || app.show_friends_panel,
-        app.show_lyrics_panel,
+        !cfg!(windows) && (app.show_queue_panel || app.show_friends_panel),
+        !cfg!(windows) && app.show_lyrics_panel,
         width,
     );
     if !app.settings.sidebar_visible {
@@ -213,7 +220,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // its empty parts drag the window.
     let inset = theme::titlebar_inset(ui.ctx());
     let content_height = theme::top_bar_height() + inset;
-    if fastframe_titlebar::enabled() {
+    if !cfg!(windows) && fastframe_titlebar::enabled() {
         fastframe_titlebar::drag(
             ui,
             egui::Rect::from_min_size(
@@ -222,21 +229,36 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         );
     }
-    // Balance the visible Windows header, including the gap below the
-    // control row.
-    let top_padding = if cfg!(windows) && fastframe_titlebar::enabled() {
-        4.0
+    // Align navigation with the caption buttons below the resize border.
+    let top_padding = if cfg!(windows)
+        && window_controls.topbar_width > 0.
+        && !ui.input(|i| i.viewport().maximized.unwrap_or(false))
+    {
+        4.
     } else {
-        0.0
+        0.
     };
     ui.add_space(window_controls.topbar_top + top_padding);
     ui.allocate_ui_with_layout(
         vec2(width, content_height - top_padding),
         Layout::left_to_right(Align::Center),
         |ui| {
-            ui.add_space(super::widgets::PAGE_PADDING);
+            ui.add_space(if cfg!(windows) {
+                12.
+            } else {
+                super::widgets::PAGE_PADDING
+            });
             ui.spacing_mut().item_spacing.x = ITEM_SPACING;
-            if !app.settings.sidebar_visible {
+            if cfg!(windows) {
+                let tip = if app.settings.sidebar_visible {
+                    gettext(locale, "Hide sidebar (Ctrl+B)")
+                } else {
+                    gettext(locale, "Show sidebar (Ctrl+B)")
+                };
+                if nav_button(ui, &palette, Icon::PanelLeft, true, &tip).clicked() {
+                    app.actions.push(Action::ToggleSidebar);
+                }
+            } else if !app.settings.sidebar_visible {
                 if nav_button(
                     ui,
                     &palette,
@@ -253,7 +275,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
                 ui.add_space(2.0);
             }
-            if !app.settings.sidebar_visible
+            if !cfg!(windows)
+                && !app.settings.sidebar_visible
                 && nav_button(ui, &palette, Icon::House, true, &gettext(locale, "Home")).clicked()
             {
                 app.actions.push(Action::Open(Page::Home));
@@ -350,64 +373,21 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             // keep room for it (`least_width`).
             let lead = width - ui.available_width() + window_controls.topbar_width;
             ui.ctx().data_mut(|data| data.insert_temp(lead_id(), lead));
-            let fit = topbar_fit(search_room, controls, badges(true), badges(false));
-            let search_width = fit.search;
-            let id = egui::Id::unique("global-search");
-            let before = app.search.query.clone();
-            if app.search.focus_requested {
-                app.search.focus_requested = false;
-                // As in browsers, select the query on focus so typing replaces
-                // it. Apply the selection before the field draws: egui handles
-                // typed text inside `TextEdit::show`, so a character arriving
-                // this frame must already see the selection.
-                let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-                let end = app.search.query.chars().count();
-                if end > 0 {
-                    state
-                        .cursor
-                        .set_char_range(Some(egui::text::CCursorRange::two(
-                            egui::text::CCursor::new(0),
-                            egui::text::CCursor::new(end),
-                        )));
-                    state.store(ui.ctx(), id);
+            let mut fit = topbar_fit(search_room, controls, badges(true), badges(false));
+            if cfg!(windows) {
+                // Keep the centre fixed even when badges appear on just one side.
+                let centre = ui.ctx().content_rect().center().x;
+                let right = ui.max_rect().right() - window_controls.topbar_width - controls;
+                let labels = right - badges(true) - centre >= 130.;
+                let half = (centre - ui.cursor().left())
+                    .min(right - badges(labels) - centre - 12.)
+                    .min(230.);
+                if half >= 42. {
+                    song_title(app, ui, centre, half);
                 }
-                ui.memory_mut(|memory| memory.request_focus(id));
-            }
-            let selected = egui::TextEdit::load_state(ui.ctx(), id)
-                .and_then(|state| state.cursor.char_range())
-                .is_some_and(|range| !range.is_empty());
-            let response = super::widgets::search_field(
-                ui,
-                &palette,
-                app.locale,
-                id,
-                &mut app.search.query,
-                &gettext(locale, "What do you want to play?"),
-                search_width,
-            );
-            // Clear empties the field and hands it focus in the same frame.
-            // Neither should leave the page: only typing a query does.
-            let cleared = app.search.query.is_empty() && !before.is_empty();
-            if response.gained_focus() && !cleared && !matches!(app.page(), Page::Search) {
-                app.actions.push(Action::Open(Page::Search));
-            }
-            if app.search.query != before {
-                // Typing over a selection, or emptying the field, starts a
-                // new query rather than editing the last one.
-                if selected || app.search.query.is_empty() {
-                    app.actions.push(Action::EndSearchRun);
-                }
-                app.search.typed_at = Some(std::time::Instant::now());
-                if !cleared && !matches!(app.page(), Page::Search) {
-                    app.actions.push(Action::Open(Page::Search));
-                }
-            }
-            if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-                let query = app.search.query.clone();
-                app.actions.push(Action::Search(query));
-            }
-            if response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-                response.surrender_focus();
+                fit.labels = labels;
+            } else {
+                search(app, ui, fit.search);
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -664,6 +644,107 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             });
         },
     );
+}
+
+fn song_title(app: &App, ui: &egui::Ui, centre: f32, half: f32) {
+    let palette = app.palette;
+    let y = ui.max_rect().center().y;
+    let pill = egui::Rect::from_center_size(pos2(centre, y), vec2(2. * half, 28.));
+    ui.painter().rect_filled(pill, 8., palette.surface);
+    let label = app.caption();
+    let font = theme::medium(13.);
+    let text_width = ui
+        .painter()
+        .layout_no_wrap(label.into(), font.clone(), palette.text)
+        .size()
+        .x
+        .min(pill.width() - 40.);
+    let left = centre - text_width / 2. + 7.;
+    ui.painter()
+        .circle_filled(pos2(left - 11., y), 3.5, palette.accent);
+    crate::bidi::paint_line(
+        &ui.painter().with_clip_rect(pill),
+        left,
+        pill.right() - 12.,
+        y,
+        label,
+        font,
+        palette.text,
+    );
+}
+
+pub(super) fn page_search(app: &mut App, ui: &mut egui::Ui) {
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), theme::TOP_BAR_HEIGHT),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.add_space(super::widgets::PAGE_PADDING);
+            let width = (ui.available_width() - super::widgets::PAGE_PADDING).max(1.);
+            search(app, ui, width);
+        },
+    );
+}
+
+fn search(app: &mut App, ui: &mut egui::Ui, search_width: f32) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let id = egui::Id::unique("global-search");
+    let before = app.search.query.clone();
+    if app.search.focus_requested {
+        app.search.focus_requested = false;
+        // As in browsers, select the query on focus so typing replaces
+        // it. Apply the selection before the field draws: egui handles
+        // typed text inside `TextEdit::show`, so a character arriving
+        // this frame must already see the selection.
+        let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+        let end = app.search.query.chars().count();
+        if end > 0 {
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(0),
+                    egui::text::CCursor::new(end),
+                )));
+            state.store(ui.ctx(), id);
+        }
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    let selected = egui::TextEdit::load_state(ui.ctx(), id)
+        .and_then(|state| state.cursor.char_range())
+        .is_some_and(|range| !range.is_empty());
+    let response = super::widgets::search_field(
+        ui,
+        &palette,
+        app.locale,
+        id,
+        &mut app.search.query,
+        &gettext(locale, "What do you want to play?"),
+        search_width,
+    );
+    // Clear empties the field and hands it focus in the same frame.
+    // Neither should leave the page: only typing a query does.
+    let cleared = app.search.query.is_empty() && !before.is_empty();
+    if response.gained_focus() && !cleared && !matches!(app.page(), Page::Search) {
+        app.actions.push(Action::Open(Page::Search));
+    }
+    if app.search.query != before {
+        // Typing over a selection, or emptying the field, starts a
+        // new query rather than editing the last one.
+        if selected || app.search.query.is_empty() {
+            app.actions.push(Action::EndSearchRun);
+        }
+        app.search.typed_at = Some(std::time::Instant::now());
+        if !cleared && !matches!(app.page(), Page::Search) {
+            app.actions.push(Action::Open(Page::Search));
+        }
+    }
+    if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+        let query = app.search.query.clone();
+        app.actions.push(Action::Search(query));
+    }
+    if response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        response.surrender_focus();
+    }
 }
 
 fn capitalize(text: &str) -> String {

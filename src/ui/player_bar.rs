@@ -45,15 +45,33 @@ pub(crate) fn end_tint_session(ctx: &egui::Context) {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    draw(app, ui, None);
+}
+
+/// An embedded player shares the content background and its lower corners.
+pub(super) fn draw(app: &mut App, ui: &mut egui::Ui, body_alpha: Option<u8>) {
     let palette = app.palette;
     let fill = eased_fill(ui.ctx(), palette.panel, app.now_playing_tint());
+    let radius = if body_alpha.is_some() {
+        super::desktop::RADIUS
+    } else {
+        0
+    };
     egui::Panel::bottom("player-bar")
         .exact_size(theme::PLAYER_BAR_HEIGHT)
         .resizable(false)
         .show_separator_line(false)
         .frame(
             Frame::new()
-                .fill(fill)
+                .fill(body_alpha.map_or(fill, |opacity| {
+                    fill.gamma_multiply(0.18 * f32::from(opacity) / 255.)
+                }))
+                .corner_radius(egui::CornerRadius {
+                    sw: radius,
+                    se: radius,
+                    nw: 0,
+                    ne: 0,
+                })
                 .inner_margin(Margin::symmetric(16, 0)),
         )
         .show(ui, |ui| {
@@ -61,7 +79,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             let now = app.now_playing();
             // The whole bar, margins included, behind everything else.
             let behind = rect.expand2(vec2(16.0, 0.0));
-            if visualizer(app, ui, behind, now.as_ref()) {
+            let visual = behind.shrink2(vec2(f32::from(radius), 0.));
+            if visualizer(app, ui, visual, now.as_ref()) {
                 theme::visualiser_frame(ui.ctx(), app.visualiser_fps());
             }
             // Its empty space is the visualizer's control, as Winamp's

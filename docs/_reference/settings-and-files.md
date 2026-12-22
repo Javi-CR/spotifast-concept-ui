@@ -408,7 +408,8 @@ main fields are:
 | `middle_click_autoscroll` | `false` | Linux only: middle-click a list to autoscroll it. Windows always autoscrolls and macOS never does |
 | `winamp_window` | `false` | The window is the Winamp mini player |
 | `winamp_show_taskbar` | `true` | Windows since 0.8.0, and Linux X11 sessions: show the Winamp window's taskbar button; the main window always keeps its button. Wayland and macOS ignore it |
-| `custom_titlebar` | `false` | Windows and Linux: draw Spotifast's own title bar and window buttons instead of the desktop's |
+| `custom_titlebar` | `false` | Linux only. Windows uses an integrated navigation and title bar. |
+| `surfaces` | Graphite, Mica | Windows appearance settings for material, window and content colours, transparency, card opacity and text. Restore appearance selects dark mode and Graphite. |
 | `skin` | `Spotifast Wide` | File or folder name in the skins folder, or `Spotifast Tall` or `Spotifast Wide`; blank uses the built-in Winamp skin |
 | `random_skin` | `false` | Since 0.11.0: pick a different skin (built-in or installed) each time the mini player opens; `skin` holds the one picked |
 | `skin_scale` | by display | Screen pixels per skin pixel, 1 to 4 |
@@ -578,6 +579,8 @@ refresh in the background.
 songs for your account, which takes some listening, Home leaves the shelf out.
 
 ## Custom themes
+
+The file-based theme catalog applies to macOS and Linux. Windows uses the built-in appearance controls and ignores legacy JSON palette selections.
 
 Since 0.11.0, Spotifast puts eight palettes in the `themes` folder beside
 `settings.json` the first time it starts: Catppuccin, Catppuccin Latte,

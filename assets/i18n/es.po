@@ -4353,3 +4353,167 @@ msgstr ""
 "Spotifast necesita un controlador gráfico con OpenGL 2.0 o posterior, y este "
 "PC o máquina virtual no lo ofrece. Instala el controlador gráfico o activa "
 "la aceleración por GPU de la máquina virtual. ¿Abrir {url} para saber más?"
+
+#: src/ui/settings/surfaces.rs
+msgid "Material unavailable. Using a solid background."
+msgstr "Material no disponible. Se usa un fondo sólido."
+
+#: src/ui/settings/surfaces.rs
+msgid "Choose a Windows 11 material."
+msgstr "Elige el material de Windows 11."
+
+#: src/ui/settings/surfaces.rs
+msgid "Window background"
+msgstr "Fondo de ventana"
+
+#: src/ui/settings/surfaces.rs
+msgid "Use the current theme, a preset or your own colours."
+msgstr "Usa el tema actual, una combinación o tus propios colores."
+
+#: src/ui/settings/surfaces.rs
+msgid "Background colours"
+msgstr "Colores de fondo"
+
+#: src/ui/settings/surfaces.rs
+msgid "Colour combination"
+msgstr "Combinación de colores"
+
+#: src/ui/settings/surfaces.rs
+msgid "Window colour"
+msgstr "Color de la ventana"
+
+#: src/ui/settings/surfaces.rs
+msgid "Window colour intensity"
+msgstr "Intensidad del color de la ventana"
+
+#: src/ui/settings/surfaces.rs
+msgid "Window transparency"
+msgstr "Transparencia de la ventana"
+
+#: src/ui/settings/surfaces.rs
+msgid "Content colour"
+msgstr "Color del contenido"
+
+#: src/ui/settings/surfaces.rs
+msgid "Content colour intensity"
+msgstr "Intensidad del color del contenido"
+
+#: src/ui/settings/surfaces.rs
+msgid "Content transparency"
+msgstr "Transparencia del contenido"
+
+#: src/ui/settings/surfaces.rs
+msgid "Card and button opacity"
+msgstr "Opacidad de tarjetas y botones"
+
+#: src/ui/settings/surfaces.rs
+msgid "Custom text and icons"
+msgstr "Personalizar texto e iconos"
+
+#: src/ui/settings/surfaces.rs
+msgid "Text and icon colour"
+msgstr "Color de texto e iconos"
+
+#: src/ui/settings/surfaces.rs
+msgid "Reset background, card and text colours."
+msgstr "Restablece el fondo, las tarjetas y los colores del texto."
+
+#: src/ui/settings/surfaces.rs
+msgid "Restore appearance"
+msgstr "Restablecer apariencia"
+
+#: src/ui/settings/surfaces.rs
+msgid "Acrylic"
+msgstr "Acrílico"
+
+#: src/ui/settings/surfaces.rs
+msgid "Current theme"
+msgstr "Tema actual"
+
+#: src/ui/settings/surfaces.rs
+msgid "Custom colours"
+msgstr "Colores personalizados"
+
+#: src/ui/settings/surfaces.rs
+msgid "Transparent"
+msgstr "Transparente"
+
+#: src/ui/settings/surfaces.rs
+msgid "Restore defaults"
+msgstr "Restablecer valores"
+
+#: src/surfaces.rs
+msgid "Graphite"
+msgstr "Grafito"
+
+#: src/surfaces.rs
+msgid "Plum"
+msgstr "Ciruela"
+
+#: src/surfaces.rs
+msgid "Ocean"
+msgstr "Océano"
+
+#: src/surfaces.rs
+msgid "Forest"
+msgstr "Bosque"
+
+#: src/surfaces.rs
+msgid "Sunset"
+msgstr "Atardecer"
+
+#: src/surfaces.rs
+msgid "Lavender"
+msgstr "Lavanda"
+
+#: src/surfaces.rs
+msgid "Rose"
+msgstr "Rosa"
+
+#: src/surfaces.rs
+msgid "Mint"
+msgstr "Menta"
+
+#: src/ui/settings/surfaces.rs
+msgid "Base"
+msgstr "Base"
+
+#: src/ui/settings/surfaces.rs
+msgid "Interface"
+msgstr "Interfaz"
+
+#: src/ui/settings/surfaces.rs
+msgid "Default"
+msgstr "Predeterminado"
+
+#: src/ui/settings/surfaces.rs
+msgid "Custom"
+msgstr "Personalizable"
+
+#: src/ui/settings/surfaces.rs
+msgid "Colours"
+msgstr "Colores"
+
+#: src/ui/settings/surfaces.rs
+msgid "Details"
+msgstr "Detalles"
+
+#: src/ui/settings/surfaces.rs
+msgid "Text and icons"
+msgstr "Texto e iconos"
+
+#: src/ui/settings/surfaces.rs
+msgid "Intensity"
+msgstr "Intensidad"
+
+#: src/ui/settings/surfaces.rs
+msgid "Transparency"
+msgstr "Transparencia"
+
+#: src/ui/settings/surfaces.rs
+msgid "Cards and buttons"
+msgstr "Tarjetas y botones"
+
+#: src/ui/settings/surfaces.rs
+msgid "Colour style"
+msgstr "Estilo"

@@ -545,19 +545,30 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         "sidebar",
         super::SIDEBAR_MIN_WIDTH..=600.0,
         app.settings.sidebar_width,
-        ui.available_width() - super::topbar::least_width(ui.ctx()) - beside,
+        ui.available_width()
+            - super::topbar::least_width(ui.ctx())
+            - beside
+            - if cfg!(windows) {
+                2. * super::desktop::GUTTER
+            } else {
+                0.
+            },
     );
     let panel = egui::Panel::left("sidebar")
         .resizable(true)
         .default_size(app.settings.sidebar_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(Frame::new().fill(palette.panel).inner_margin(Margin {
-            left: 12,
-            right: 8,
-            top,
-            bottom: if expanded_art { 0 } else { 8 },
-        }));
+        .frame(
+            Frame::new()
+                .fill(super::desktop::panel_fill(palette.panel))
+                .inner_margin(Margin {
+                    left: 12,
+                    right: 8,
+                    top,
+                    bottom: if expanded_art { 0 } else { 8 },
+                }),
+        );
     let response = panel.show(ui, |ui| {
         let art_rect = expanded_art.then(|| expanded_art_rect(ui));
         if let Some(rect) = art_rect.filter(|_| !floating_art) {
@@ -1018,6 +1029,121 @@ fn nav_row(
     response
 }
 
+fn create_playlist(app: &mut App) {
+    app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
+        name: String::new(),
+        public: false,
+        add_uris: Vec::new(),
+    }));
+}
+
+pub(super) const RAIL_WIDTH: f32 = 68.;
+
+/// Use the same ordered shelf and entry actions in both sidebar sizes.
+pub(super) fn rail(app: &mut App, ui: &mut egui::Ui) {
+    let p = app.palette;
+    let locale = app.locale;
+    egui::Panel::left("library-rail")
+        .exact_size(RAIL_WIDTH)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(Frame::new().inner_margin(Margin::symmetric(12, 10)))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 6.;
+            for (icon, name, selected) in [
+                (Icon::House, "Home", app.page() == &Page::Home),
+                (Icon::Search, "Search", app.page() == &Page::Search),
+                (Icon::Library, "Library", false),
+                (Icon::Plus, "Create a playlist", false),
+            ] {
+                if matches!(icon, Icon::Library) {
+                    ui.separator();
+                }
+                let (rect, response) = ui.allocate_exact_size(vec2(44., 38.), Sense::click());
+                if response.hovered() || selected {
+                    ui.painter().rect_filled(rect, 9., p.surface_hover);
+                }
+                theme::paint_icon(
+                    ui,
+                    icon,
+                    rect,
+                    21.,
+                    if selected { p.text } else { p.secondary },
+                );
+                let label = gettext(locale, name);
+                response
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &*label));
+                theme::focus_ring(ui, &response);
+                if response.on_hover_text(label).clicked() {
+                    match icon {
+                        Icon::House => app.actions.push(Action::Open(Page::Home)),
+                        Icon::Search => app.actions.push(Action::FocusSearch),
+                        Icon::Library => app.actions.push(Action::ToggleSidebar),
+                        _ => create_playlist(app),
+                    }
+                }
+            }
+            ui.add_space(6.);
+            let mut entries = Vec::new();
+            let sort = selected_sort(app, Filter::Playlists);
+            playlist_rows(app, sort, "", &mut entries);
+            order_entries(app, Filter::Playlists, sort, &mut entries);
+            ui.spacing_mut().item_spacing.y = 10.;
+            egui::ScrollArea::vertical().show_rows(ui, 44., entries.len(), |ui, rows| {
+                for index in rows {
+                    let entry = &entries[index];
+                    let (rect, response) =
+                        ui.allocate_exact_size(Vec2::splat(44.), Sense::click_and_drag());
+                    if entry.liked {
+                        liked_cover(ui, rect, 7.);
+                    } else {
+                        let fallback = if entry.folder.is_some() {
+                            Icon::Library
+                        } else {
+                            Icon::Music
+                        };
+                        super::widgets::paint_cover(
+                            ui,
+                            &p,
+                            entry.image.as_deref(),
+                            rect,
+                            7.,
+                            fallback,
+                            Some(app.backend.art()),
+                        );
+                    }
+                    let active = entry.folder.is_none() && &entry.page == app.page();
+                    if active || response.hovered() {
+                        ui.painter().rect_stroke(
+                            rect,
+                            7.,
+                            (1.5, if active { p.accent } else { p.secondary }),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::Role::Button,
+                            true,
+                            active,
+                            entry.name.as_str(),
+                        )
+                    });
+                    let response = response.on_hover_text(&entry.name);
+                    finish_entry_interaction(
+                        app,
+                        ui,
+                        &response,
+                        entry,
+                        false,
+                        sort == LibrarySort::Local,
+                        true,
+                    );
+                }
+            });
+        });
+}
+
 /// Draw Library navigation, shelf controls, search, and the visible rows.
 /// Playlist ownership and text filters are applied before ordering and pin placement.
 fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
@@ -1072,18 +1198,19 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
         ui.add_space(2.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if theme::icon_button(
-                ui,
-                Icon::PanelLeft,
-                16.0,
-                palette.secondary,
-                palette.text,
-                super::keys::platform_shortcut(
-                    &gettext(locale, "Hide sidebar (Ctrl+B)"),
-                    &gettext(locale, "Hide sidebar (Cmd+B)"),
-                ),
-            )
-            .clicked()
+            if !cfg!(windows)
+                && theme::icon_button(
+                    ui,
+                    Icon::PanelLeft,
+                    16.0,
+                    palette.secondary,
+                    palette.text,
+                    super::keys::platform_shortcut(
+                        &gettext(locale, "Hide sidebar (Ctrl+B)"),
+                        &gettext(locale, "Hide sidebar (Cmd+B)"),
+                    ),
+                )
+                .clicked()
             {
                 app.actions.push(Action::ToggleSidebar);
             }
@@ -1108,11 +1235,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             )
             .clicked()
             {
-                app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
-                    name: String::new(),
-                    public: false,
-                    add_uris: Vec::new(),
-                }));
+                create_playlist(app);
             }
             if theme::icon_button(
                 ui,

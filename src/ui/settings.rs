@@ -12,6 +12,8 @@ use crate::winamp::SkinKind;
 
 use super::widgets;
 
+mod surfaces;
+
 const PLAYBACK_DIRTY_ID: &str = "playback-settings-dirty";
 pub(crate) const PERSONAL_APP_FOCUS_ID: &str = "focus-personal-app-setup";
 const SETTINGS_FILTER_ID: &str = "settings-filter";
@@ -1198,7 +1200,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
     }
 
-    let appearance = gettext(locale, "Appearance");
+    if cfg!(windows) && surfaces::show(app, ui, &needle) {
+        any_visible = true;
+    }
+    let appearance = if cfg!(windows) {
+        gettext(locale, "Interface")
+    } else {
+        gettext(locale, "Appearance")
+    };
     let theme_title = gettext(locale, "Theme");
     let theme_guide = gettext(locale, "How to make a theme");
     let themes_folder = gettext(locale, "Open themes folder");
@@ -1207,7 +1216,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let tracklist_compact = gettext(locale, "Compact track list");
     let middle_click = gettext(locale, "Middle-click autoscroll");
     let custom_titlebar = gettext(locale, "Custom title bar");
-    let show_custom_titlebar = cfg!(target_os = "linux") || app.windows_controls_visible();
+    let show_custom_titlebar = cfg!(target_os = "linux");
     let player_bar_vis = gettext(locale, "Player bar visualizer");
     let player_bar_vis_click = gettext(locale, "Click player bar to change visualizer");
     // Follow system's own light and dark palettes. Omarchy's palette already
@@ -1329,114 +1338,123 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     for index in [8, 9, 10] {
         appearance_rows[index].available &= visualizers;
     }
+    if cfg!(windows) {
+        // Desktop appearance is edited above, independently of the file catalog.
+        for index in [0, 11, 12] {
+            appearance_rows[index].available = false;
+        }
+    }
     if section_matches(&needle, &appearance, &appearance_rows) {
         any_visible = true;
         section(ui, &palette, &appearance, |ui| {
-            // Wide enough for the theme's two buttons side by side.
-            let theme_buttons_width = theme::soft_button_width(ui, &theme_guide)
-                + theme::soft_button_width(ui, &themes_folder)
-                + 6.0;
-            filtered_row_sized(
-                ui,
-                &palette,
-                &needle,
-                &appearance,
-                &appearance_rows[0],
-                theme_buttons_width,
-                |ui| {
-                    ui.with_layout(Layout::top_down(Align::Max), |ui| {
-                        let selected = app
-                            .settings
-                            .custom_theme
-                            .as_deref()
-                            .map(|filename| fastframe_theme::display_name(filename).into())
-                            .unwrap_or_else(|| app.settings.theme.label(locale));
-                        let response = egui::ComboBox::from_id_salt("appearance_theme")
-                            .selected_text(selected.as_ref())
-                            .width(200.0_f32.min(ui.available_width()))
-                            .show_ui(ui, |ui| {
-                                for choice in ThemeChoice::ALL {
-                                    if ui
-                                        .selectable_label(
-                                            app.settings.custom_theme.is_none()
-                                                && app.settings.theme == choice,
-                                            choice.label(locale).as_ref(),
-                                        )
-                                        .clicked()
-                                    {
-                                        app.actions.push(Action::SetTheme(choice));
+            if !cfg!(windows) {
+                // Wide enough for the theme's two buttons side by side.
+                let theme_buttons_width = theme::soft_button_width(ui, &theme_guide)
+                    + theme::soft_button_width(ui, &themes_folder)
+                    + 6.0;
+                filtered_row_sized(
+                    ui,
+                    &palette,
+                    &needle,
+                    &appearance,
+                    &appearance_rows[0],
+                    theme_buttons_width,
+                    |ui| {
+                        ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                            let selected = app
+                                .settings
+                                .custom_theme
+                                .as_deref()
+                                .map(|filename| fastframe_theme::display_name(filename).into())
+                                .unwrap_or_else(|| app.settings.theme.label(locale));
+                            let response = egui::ComboBox::from_id_salt("appearance_theme")
+                                .selected_text(selected.as_ref())
+                                .width(200.0_f32.min(ui.available_width()))
+                                .show_ui(ui, |ui| {
+                                    for choice in ThemeChoice::ALL {
+                                        if ui
+                                            .selectable_label(
+                                                app.settings.custom_theme.is_none()
+                                                    && app.settings.theme == choice,
+                                                choice.label(locale).as_ref(),
+                                            )
+                                            .clicked()
+                                        {
+                                            app.actions.push(Action::SetTheme(choice));
+                                        }
                                     }
-                                }
-                                if app.custom_themes.picker_themes().next().is_some() {
-                                    ui.separator();
-                                }
-                                for theme in app.custom_themes.picker_themes() {
-                                    if ui
-                                        .selectable_label(
-                                            app.settings.custom_theme.as_deref()
-                                                == Some(theme.filename.as_str()),
-                                            fastframe_theme::display_name(&theme.filename),
-                                        )
-                                        .clicked()
-                                    {
-                                        app.actions
-                                            .push(Action::SetCustomTheme(theme.filename.clone()));
+                                    if app.custom_themes.picker_themes().next().is_some() {
+                                        ui.separator();
                                     }
-                                }
+                                    for theme in app.custom_themes.picker_themes() {
+                                        if ui
+                                            .selectable_label(
+                                                app.settings.custom_theme.as_deref()
+                                                    == Some(theme.filename.as_str()),
+                                                fastframe_theme::display_name(&theme.filename),
+                                            )
+                                            .clicked()
+                                        {
+                                            app.actions.push(Action::SetCustomTheme(
+                                                theme.filename.clone(),
+                                            ));
+                                        }
+                                    }
+                                });
+                            response.response.widget_info(|| {
+                                let mut info = egui::WidgetInfo::labeled(
+                                    egui::Role::ComboBox,
+                                    ui.is_enabled(),
+                                    theme_title.as_ref(),
+                                );
+                                info.current_text_value = Some(selected.to_string());
+                                info
                             });
-                        response.response.widget_info(|| {
-                            let mut info = egui::WidgetInfo::labeled(
-                                egui::Role::ComboBox,
-                                ui.is_enabled(),
-                                theme_title.as_ref(),
-                            );
-                            info.current_text_value = Some(selected.to_string());
-                            info
-                        });
-                        // The guide to writing a theme sits beside the folder
-                        // it goes in, and above it when both do not fit.
-                        let (guide, folder) = (&theme_guide, &themes_folder);
-                        let gap = 6.0;
-                        let mut buttons = |ui: &mut egui::Ui| {
-                            if theme::soft_button(ui, &palette, Some(Icon::Globe), guide, false)
+                            // The guide to writing a theme sits beside the folder
+                            // it goes in, and above it when both do not fit.
+                            let (guide, folder) = (&theme_guide, &themes_folder);
+                            let gap = 6.0;
+                            let mut buttons = |ui: &mut egui::Ui| {
+                                if theme::soft_button(ui, &palette, Some(Icon::Globe), guide, false)
+                                    .clicked()
+                                {
+                                    app.actions.push(Action::OpenUrl(THEMES_GUIDE_URL.into()));
+                                }
+                                if theme::soft_button(
+                                    ui,
+                                    &palette,
+                                    Some(Icon::ExternalLink),
+                                    folder,
+                                    false,
+                                )
                                 .clicked()
-                            {
-                                app.actions.push(Action::OpenUrl(THEMES_GUIDE_URL.into()));
-                            }
-                            if theme::soft_button(
-                                ui,
-                                &palette,
-                                Some(Icon::ExternalLink),
-                                folder,
-                                false,
-                            )
-                            .clicked()
-                            {
-                                app.actions.push(Action::OpenThemesFolder);
-                            }
-                        };
-                        let both = theme::soft_button_width(ui, guide)
-                            + theme::soft_button_width(ui, folder)
-                            + gap;
-                        if ui.available_width() >= both {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = gap;
+                                {
+                                    app.actions.push(Action::OpenThemesFolder);
+                                }
+                            };
+                            let both = theme::soft_button_width(ui, guide)
+                                + theme::soft_button_width(ui, folder)
+                                + gap;
+                            if ui.available_width() >= both {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = gap;
+                                    buttons(ui);
+                                });
+                            } else {
+                                ui.spacing_mut().item_spacing.y = gap;
                                 buttons(ui);
-                            });
-                        } else {
-                            ui.spacing_mut().item_spacing.y = gap;
-                            buttons(ui);
-                        }
+                            }
+                        });
+                    },
+                );
+                for (row, base) in [
+                    (&appearance_rows[11], fastframe_theme::Base::Light),
+                    (&appearance_rows[12], fastframe_theme::Base::Dark),
+                ] {
+                    filtered_row(ui, &palette, &needle, &appearance, row, |ui| {
+                        pair_picker(app, ui, base, &row.title);
                     });
-                },
-            );
-            for (row, base) in [
-                (&appearance_rows[11], fastframe_theme::Base::Light),
-                (&appearance_rows[12], fastframe_theme::Base::Dark),
-            ] {
-                filtered_row(ui, &palette, &needle, &appearance, row, |ui| {
-                    pair_picker(app, ui, base, &row.title);
-                });
+                }
             }
             filtered_row(
                 ui,

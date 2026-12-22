@@ -67,6 +67,14 @@ again** if that does not work. **Settings → Spotify Soloist → Spotify access
 connects the separate Spotify session for Made for you, listening activity and
 Spotify lyrics without changing players.
 
+## Windows appearance
+
+The Windows header combines navigation, the playing track and window controls.
+Ctrl+B switches between the library and a compact column of covers. In
+**Settings → Appearance**, choose the window material, light or dark mode,
+colours, transparency and text. Graphite is the default combination. Windows
+uses these controls instead of loading JSON theme files.
+
 ## Your music, on your desktop
 
 | Feature | What you can do |

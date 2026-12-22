@@ -398,9 +398,9 @@ pub struct Settings {
     pub winamp_window: bool,
     /// Windows and X11: keep a taskbar button while the Winamp window is visible.
     pub winamp_show_taskbar: bool,
-    /// Windows and Linux: draw Spotifast's own title bar and window buttons
-    /// instead of the desktop frame.
+    /// Linux only. Retained for compatibility with older Windows settings.
     pub custom_titlebar: bool,
+    pub surfaces: crate::surfaces::Surfaces,
     /// Skin file or folder name. `None` selects the built-in skin.
     pub skin: Option<String>,
     /// Pick a different skin each time the mini player opens; `skin` holds
@@ -560,6 +560,7 @@ impl Default for Settings {
             winamp_window: false,
             winamp_show_taskbar: true,
             custom_titlebar: false,
+            surfaces: crate::surfaces::Surfaces::default(),
             // New installs open the mini player in our own wide skin; a file
             // that says null keeps the classic one it chose.
             skin: Some(crate::skin::WIDE.into()),
@@ -615,6 +616,9 @@ impl Settings {
     /// The one palette shown whatever the system's appearance: a chosen
     /// palette file, or Omarchy's while Follow system follows it.
     pub(crate) fn fixed_palette(&self) -> Option<crate::theme::Palette> {
+        if cfg!(windows) {
+            return None;
+        }
         let theme = if self.custom_theme.is_some() {
             self.custom_theme_cache.as_ref()
         } else if self.theme == ThemeChoice::System {
@@ -629,6 +633,9 @@ impl Settings {
     /// one, else Follow system's choice for that appearance. `None` leaves
     /// Spotifast's own Light or Dark.
     pub(crate) fn cached_palette(&self, dark: bool) -> Option<crate::theme::Palette> {
+        if cfg!(windows) {
+            return None;
+        }
         if let Some(palette) = self.fixed_palette() {
             return Some(palette);
         }
@@ -703,6 +710,7 @@ impl Settings {
                     Self::default()
                 });
                 settings.migrate_proxy(text);
+                settings.surfaces.migrate();
                 settings.forget_unusable_screen_rate();
                 settings.proxy_password_legacy = !settings.proxy_password.is_empty();
                 settings

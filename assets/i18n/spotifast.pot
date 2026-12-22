@@ -4129,3 +4129,167 @@ msgid ""
 "virtual machine does not provide one. Install the graphics driver, or turn "
 "on GPU acceleration for the virtual machine. Open {url} to read more?"
 msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Material unavailable. Using a solid background."
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Choose a Windows 11 material."
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Window background"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Use the current theme, a preset or your own colours."
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Background colours"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Colour combination"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Window colour"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Window colour intensity"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Window transparency"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Content colour"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Content colour intensity"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Content transparency"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Card and button opacity"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Custom text and icons"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Text and icon colour"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Reset background, card and text colours."
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Restore appearance"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Acrylic"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Current theme"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Custom colours"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Transparent"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Restore defaults"
+msgstr ""
+
+#: src/surfaces.rs
+msgid "Graphite"
+msgstr ""
+
+#: src/surfaces.rs
+msgid "Plum"
+msgstr ""
+
+#: src/surfaces.rs
+msgid "Ocean"
+msgstr ""
+
+#: src/surfaces.rs
+msgid "Forest"
+msgstr ""
+
+#: src/surfaces.rs
+msgid "Sunset"
+msgstr ""
+
+#: src/surfaces.rs
+msgid "Lavender"
+msgstr ""
+
+#: src/surfaces.rs
+msgid "Rose"
+msgstr ""
+
+#: src/surfaces.rs
+msgid "Mint"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Base"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Interface"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Default"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Custom"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Colours"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Details"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Text and icons"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Intensity"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Transparency"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Cards and buttons"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Colour style"
+msgstr ""
