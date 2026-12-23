@@ -4517,3 +4517,6 @@ msgstr "Tarjetas y botones"
 #: src/ui/settings/surfaces.rs
 msgid "Colour style"
 msgstr "Estilo"
+
+msgid "Page text size"
+msgstr "Tamaño del texto del contenido"

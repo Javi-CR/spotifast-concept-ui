@@ -69,11 +69,13 @@ Spotify lyrics without changing players.
 
 ## Windows appearance
 
-The Windows header combines navigation, the playing track and window controls.
+The Windows header combines the track, navigation, search, the account menu and window controls.
 Ctrl+B switches between the library and a compact column of covers. In
-**Settings → Appearance**, choose the window material, light or dark mode,
+**Settings → Appearance**, choose the window material, system, light or dark mode,
 colours, transparency and text. Graphite is the default combination. Windows
-uses these controls instead of loading JSON theme files.
+uses these controls instead of loading JSON theme files. Ctrl+Plus and
+Ctrl+Minus adjust page text from 80% to 120%. Ctrl+0 restores 100%.
+The header keeps its compact size.
 
 ## Your music, on your desktop
 

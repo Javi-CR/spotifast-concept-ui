@@ -4854,7 +4854,29 @@ impl App {
         let main_window = !self.window_hidden && !self.settings.winamp_window;
         // Each new main window takes the saved zoom; Ctrl+plus/minus is
         // remembered for the next start.
-        if main_window
+        if main_window && cfg!(windows) {
+            use egui::gui_zoom::kb_shortcuts::*;
+            ctx.options_mut(|o| o.zoom_with_keyboard = false);
+            let current = self.settings.page_text_scale;
+            let next = ctx
+                .input_mut(|i| {
+                    if i.consume_shortcut(&ZOOM_RESET) {
+                        1.
+                    } else if i.consume_shortcut(&ZOOM_IN) || i.consume_shortcut(&ZOOM_IN_SECONDARY)
+                    {
+                        current + 0.1
+                    } else if i.consume_shortcut(&ZOOM_OUT) {
+                        current - 0.1
+                    } else {
+                        current
+                    }
+                })
+                .clamp(0.8, 1.2);
+            if next != current {
+                self.settings.page_text_scale = next;
+                self.mark_settings_dirty();
+            }
+        } else if main_window
             && let Some(zoom) = fastframe_shell::window::keep_zoom(ctx, self.settings.zoom)
         {
             self.settings.zoom = zoom;
@@ -5949,7 +5971,6 @@ impl App {
         match self.settings.theme {
             ThemeChoice::Dark => egui::ThemePreference::Dark,
             ThemeChoice::Light => egui::ThemePreference::Light,
-            ThemeChoice::System if cfg!(windows) => egui::ThemePreference::Dark,
             ThemeChoice::System => egui::ThemePreference::System,
         }
     }
@@ -17051,6 +17072,36 @@ mod tests {
         assert_eq!(app.page_scroll.as_ref().map(|at| at.1), Some(300.0));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_page_text_shortcuts_keep_window_geometry_and_system_mode() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("page-text");
+        app.settings.zoom = 0.9;
+        app.settings.theme = ThemeChoice::System;
+        app.attach(&ctx);
+        assert_eq!(app.theme_preference(), egui::ThemePreference::System);
+        for (key, scale) in [
+            (egui::Key::Plus, 1.1),
+            (egui::Key::Num0, 1.),
+            (egui::Key::Minus, 0.9),
+        ] {
+            let input = egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::COMMAND,
+                }],
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| app.background_frame(ui.ctx()));
+            assert_eq!(ctx.zoom_factor(), 1.);
+            assert_eq!(app.settings.page_text_scale, scale);
+        }
+    }
+
     #[test]
     fn side_panels_give_the_top_bar_its_room_and_keep_their_widths() {
         fn draw(ctx: &egui::Context, app: &mut App, width: f32) -> Vec<egui::ViewportCommand> {
@@ -17072,7 +17123,12 @@ mod tests {
                 .unwrap_or_default()
         }
         let panel = |ctx: &egui::Context, id: &str| {
-            egui::containers::panel::PanelState::load(ctx, crate::ui::root_panel_id(id))
+            let key = if id == "sidebar" {
+                crate::ui::root_panel_id(id)
+            } else {
+                crate::ui::body_panel_id(id)
+            };
+            egui::containers::panel::PanelState::load(ctx, key)
                 .unwrap()
                 .size()
                 .x
@@ -17100,7 +17156,17 @@ mod tests {
         assert!(sidebar >= 210.0 && queue >= crate::theme::SIDE_PANEL_MIN_WIDTH);
         assert_eq!(app.settings.sidebar_width, 400.0);
         assert_eq!(app.settings.queue_width, 500.0);
-        let min = (210.0 + crate::theme::SIDE_PANEL_MIN_WIDTH + least).round();
+        let mut library_min = 210.;
+        if cfg!(windows) {
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                library_min = crate::ui::sidebar::minimum_width(ui, app.locale)
+            });
+        }
+        let min = (library_min
+            + crate::theme::SIDE_PANEL_MIN_WIDTH
+            + least
+            + if cfg!(windows) { 16. } else { 0. })
+        .round();
         assert!(
             commands.iter().any(|command| matches!(
                 command,
@@ -26675,13 +26741,15 @@ mod tests {
             output.textures_delta.clear();
             output
         };
+        let dark = app.settings.surfaces.apply(Palette::dark());
+        let light = app.settings.surfaces.apply(Palette::light());
         ctx.set_theme(egui::ThemePreference::Dark);
         frame(&mut app, 0.0);
-        assert_eq!(app.palette, Palette::dark(), "the first colours at once");
+        assert_eq!(app.palette, dark, "the first colours at once");
 
         ctx.set_theme(egui::ThemePreference::Light);
         let output = frame(&mut app, 0.1);
-        assert_eq!(app.palette, Palette::dark(), "held for the picture");
+        assert_eq!(app.palette, dark, "held for the picture");
         assert!(
             output.viewport_output[&egui::ViewportId::ROOT]
                 .commands
@@ -26689,9 +26757,9 @@ mod tests {
                 .any(|command| matches!(command, egui::ViewportCommand::Screenshot(_)))
         );
         frame(&mut app, 0.2);
-        assert_eq!(app.palette, Palette::dark());
+        assert_eq!(app.palette, dark);
         frame(&mut app, 0.5);
-        assert_eq!(app.palette, Palette::light(), "no picture came: apply");
+        assert_eq!(app.palette, light, "no picture came: apply");
     }
 
     #[test]

@@ -4293,3 +4293,6 @@ msgstr ""
 #: src/ui/settings/surfaces.rs
 msgid "Colour style"
 msgstr ""
+
+msgid "Page text size"
+msgstr ""

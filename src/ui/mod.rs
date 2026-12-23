@@ -105,7 +105,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
         pages(app, ui);
     }
-    keep_room_for_panels(app, ctx);
+    keep_room_for_panels(app, ui);
     devices::popup(app, ctx);
     dialogs::show(app, ctx);
     update::show(app, ctx);
@@ -117,9 +117,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
 /// The main window's narrowest width with these panels open: their least
 /// widths and the page's.
-fn main_min_width(page: f32, sidebar: bool, right_panel: bool) -> f32 {
+fn main_min_width(page: f32, sidebar: bool, right_panel: bool, library_min: f32) -> f32 {
     let sidebar = if sidebar {
-        SIDEBAR_MIN_WIDTH
+        library_min
     } else if cfg!(windows) && right_panel {
         sidebar::RAIL_WIDTH
     } else {
@@ -150,7 +150,8 @@ pub(crate) const SIDEBAR_MIN_WIDTH: f32 = 210.0;
 /// column inside them), so they ask for no room for them. A screen narrower
 /// than the panels' minimum, such as a portrait monitor, then holds the
 /// full-screen window without a minimum wider than itself (#783).
-fn keep_room_for_panels(app: &App, ctx: &Context) {
+fn keep_room_for_panels(app: &App, ui: &egui::Ui) {
+    let ctx = ui.ctx();
     if crate::window::fixed_size() {
         return;
     }
@@ -159,6 +160,7 @@ fn keep_room_for_panels(app: &App, ctx: &Context) {
         topbar::least_width(ctx),
         panels && app.settings.sidebar_visible,
         panels && (app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel),
+        sidebar::minimum_width(ui, app.locale),
     )
     .round();
     let id = Id::unique("main-min-width");
@@ -238,6 +240,15 @@ pub(crate) fn panel_width_chosen(ui: &egui::Ui, id: &str, fit: &PanelFit) -> boo
 #[cfg(test)]
 pub(crate) fn root_panel_id(id: &str) -> Id {
     egui::ViewportId::ROOT.root_ui_id().with(id)
+}
+
+#[cfg(test)]
+pub(crate) fn body_panel_id(id: &str) -> Id {
+    if cfg!(windows) {
+        Id::unique("desktop-body").with(id)
+    } else {
+        root_panel_id(id)
+    }
 }
 
 /// Keeps the most recent loading preview of each metadata type available to
@@ -330,7 +341,13 @@ fn pages(app: &mut App, ui: &mut egui::Ui) {
     if app.show_friends_panel {
         friends::side_panel(app, ui);
     }
-    central(app, ui);
+    if cfg!(windows) {
+        theme::with_text_scale(app.settings.page_text_scale.clamp(0.8, 1.2), || {
+            central(app, ui)
+        });
+    } else {
+        central(app, ui);
+    }
 }
 
 fn central(app: &mut App, ui: &mut egui::Ui) {
@@ -375,7 +392,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             // page casts a shadow under the header instead.
             ui.spacing_mut().scroll.fade.strength = 0.0;
             if cfg!(windows) {
-                topbar::page_search(app, ui);
+                ui.add_space(12.);
             } else {
                 topbar::show(app, ui);
             }
@@ -710,11 +727,14 @@ pub(super) fn window_controls_reservation(
     topbar_width: f32,
 ) -> WindowControlsReservation {
     // On Windows the navigation strip always owns the caption buttons.
-    let footprint = if cfg!(windows) && (queue || lyrics) {
+    let mut footprint = if cfg!(windows) && (queue || lyrics) {
         fastframe_titlebar::Footprint::default()
     } else {
         fastframe_titlebar::footprint(ctx, theme::CUSTOM_TOP_BAR_HEIGHT)
     };
+    if cfg!(windows) && footprint.right > 0. {
+        footprint.right = desktop::CAPTION_WIDTH;
+    }
     controls_reservation(footprint, queue, lyrics, topbar_width)
 }
 
@@ -743,7 +763,11 @@ fn caption_buttons(ui: &mut egui::Ui, palette: &theme::Palette, locale: crate::i
         restore: &restore,
         close: &close,
     };
-    fastframe_titlebar::controls(ui, &style, &labels);
+    if cfg!(windows) {
+        desktop::caption_buttons(ui, palette, &labels);
+    } else {
+        fastframe_titlebar::controls(ui, &style, &labels);
+    }
 }
 
 pub fn blend(base: Color32, tint: Color32, amount: f32) -> Color32 {

@@ -1346,6 +1346,33 @@ struct Backdrop {
 
 #[cfg(windows)]
 impl Backdrop {
+    // winit handles WM_NCCALCSIZE itself but retains WS_CAPTION. With
+    // extended glass DWM can still paint those buttons behind our header.
+    // Preserve the system menu, sizing frame and minimize/maximize flags.
+    fn hide_native_caption(window: raw_window_handle::Win32WindowHandle) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_CAPTION,
+        };
+        let hwnd = window.hwnd.get() as windows_sys::Win32::Foundation::HWND;
+        // SAFETY: the current frame owns this live main window on the UI thread.
+        unsafe {
+            let style = GetWindowLongW(hwnd, GWL_STYLE);
+            if style & WS_CAPTION as i32 != 0 {
+                SetWindowLongW(hwnd, GWL_STYLE, style & !(WS_CAPTION as i32));
+                SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
+    }
+
     fn apply(self, window: raw_window_handle::Win32WindowHandle) -> bool {
         use spotifast::surfaces::Material;
         use windows_sys::Win32::Graphics::Dwm::{
@@ -1619,13 +1646,16 @@ impl eframe::App for Shell {
                 material: self.app.settings.surfaces.material,
                 dark: self.app.palette.dark,
             };
-            if self.backdrop != Some(next)
-                && let Ok(handle) = frame.window_handle()
+            if let Ok(handle) = frame.window_handle()
                 && let RawWindowHandle::Win32(window) = handle.as_raw()
             {
-                let available = next.apply(window);
-                ctx.data_mut(|d| d.insert_temp(egui::Id::unique("system-backdrop"), available));
-                self.backdrop = Some(next);
+                // winit can restore its original style on window state changes.
+                Backdrop::hide_native_caption(window);
+                if self.backdrop != Some(next) {
+                    let available = next.apply(window);
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("system-backdrop"), available));
+                    self.backdrop = Some(next);
+                }
             }
         }
         self.stalls = stalls;

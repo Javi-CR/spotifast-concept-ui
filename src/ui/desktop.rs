@@ -28,12 +28,16 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         .resizable(false)
         .show_separator_line(false)
         .frame(egui::Frame::new())
-        .show(ui, |ui| super::topbar::show(app, ui));
+        .show(ui, |ui| {
+            crate::theme::with_text_scale(0.9, || super::topbar::show(app, ui))
+        });
 
     // The original transport assumes at least the minimum window width.
     // At smaller sizes keep it below both columns without scaling its controls.
     let sidebar = if app.settings.sidebar_visible {
-        app.settings.sidebar_width
+        app.settings
+            .sidebar_width
+            .max(super::sidebar::minimum_width(ui, app.locale))
     } else {
         super::sidebar::RAIL_WIDTH
     };
@@ -46,7 +50,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     } else {
         super::sidebar::rail(app, ui);
     }
-    let bounds = ui.available_rect_before_wrap().shrink(GUTTER);
+    let mut bounds = ui.available_rect_before_wrap().shrink(GUTTER);
+    bounds.min.y -= GUTTER - 2.;
     ui.painter().rect_filled(bounds, RADIUS, inner);
     let mut content = bounds;
     if !embedded {
@@ -54,7 +59,11 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
         // no longer separates the scroll area from the lower edge.
         content.max.y -= f32::from(RADIUS);
     }
-    let mut body = ui.new_child(UiBuilder::new().id_salt("desktop-body").max_rect(content));
+    let mut body = ui.new_child(
+        UiBuilder::new()
+            .scope_id(Id::unique("desktop-body"))
+            .max_rect(content),
+    );
     body.shrink_clip_rect(content);
     if embedded {
         super::player_bar::draw(app, &mut body, Some(inner.a()));
@@ -95,4 +104,97 @@ pub(super) fn wash(ui: &Ui, panel: Rect, gradient: Rect, color: Color32, overvie
     ui.painter().add(
         egui::epaint::RectShape::filled(visible, corners, tint).with_texture(texture.id(), uv),
     );
+}
+
+const BUTTON_WIDTH: f32 = 46.;
+pub(super) const CAPTION_WIDTH: f32 = 3. * BUTTON_WIDTH;
+
+pub(super) fn caption_buttons(
+    ui: &Ui,
+    p: &crate::theme::Palette,
+    labels: &fastframe_titlebar::Labels<'_>,
+) {
+    use egui::{Stroke, StrokeKind, Vec2, ViewportCommand as Cmd};
+    if !fastframe_titlebar::visible(ui.ctx()) {
+        return;
+    }
+    let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
+    let inset = if maximized { 0. } else { 4. };
+    let buttons = [
+        (labels.minimize, Cmd::Minimized(true)),
+        (
+            if maximized {
+                labels.restore
+            } else {
+                labels.maximize
+            },
+            Cmd::Maximized(!maximized),
+        ),
+        (labels.close, Cmd::Close),
+    ];
+    egui::Area::new(Id::unique("windows-caption"))
+        .anchor(egui::Align2::RIGHT_TOP, vec2(0., inset))
+        .order(egui::Order::Foreground)
+        .show(ui.ctx(), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.;
+            ui.horizontal(|ui| {
+                for (label, cmd) in buttons {
+                    let size = vec2(BUTTON_WIDTH, crate::theme::CUSTOM_TOP_BAR_HEIGHT - inset);
+                    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+                    response
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+                    let close = matches!(cmd, Cmd::Close);
+                    let hot = response.hovered() || response.has_focus();
+                    let pen = Stroke::new(1., if close && hot { Color32::WHITE } else { p.text });
+                    let painter = ui.painter();
+                    if hot {
+                        let fill = if close {
+                            Color32::from_rgb(196, 43, 28)
+                        } else {
+                            p.surface_hover
+                        };
+                        painter.rect_filled(
+                            rect,
+                            0.,
+                            if response.is_pointer_button_down_on() {
+                                fill.gamma_multiply(0.8)
+                            } else {
+                                fill
+                            },
+                        );
+                    }
+                    let r = Rect::from_center_size(rect.center(), Vec2::splat(10.));
+                    match cmd {
+                        Cmd::Close => {
+                            painter.line_segment([r.left_top(), r.right_bottom()], pen);
+                            painter.line_segment([r.left_bottom(), r.right_top()], pen);
+                        }
+                        Cmd::Maximized(false) => {
+                            let front =
+                                Rect::from_min_max(r.min + vec2(0., 2.), r.max - vec2(2., 0.));
+                            painter.rect_stroke(front, 1., pen, StrokeKind::Inside);
+                            painter.add(egui::Shape::line(
+                                vec![
+                                    front.left_top() + vec2(2., 0.),
+                                    r.min + vec2(2., 0.),
+                                    r.right_top(),
+                                    r.max - vec2(0., 2.),
+                                    front.right_bottom() - vec2(0., 2.),
+                                ],
+                                pen,
+                            ));
+                        }
+                        Cmd::Maximized(true) => {
+                            painter.rect_stroke(r, 1., pen, StrokeKind::Inside);
+                        }
+                        _ => {
+                            painter.hline(r.x_range(), rect.center().y, pen);
+                        }
+                    }
+                    if response.on_hover_text(label).clicked() {
+                        ui.ctx().send_viewport_cmd(cmd);
+                    }
+                }
+            });
+        });
 }

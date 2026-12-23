@@ -1285,7 +1285,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             gettext(locale, "Show each track on one line without a cover."),
         ),
         RowText::new(
-            gettext(locale, "Interface zoom"),
+            if cfg!(windows) { gettext(locale,"Page text size") } else { gettext(locale, "Interface zoom") },
             super::keys::platform_shortcut(
                 &gettext(
                     locale,
@@ -1623,9 +1623,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        let mut zoom = app.settings.zoom;
+                        let (current, min, max) = if cfg!(windows) {
+                            (app.settings.page_text_scale, 0.8, 1.2)
+                        } else {
+                            (app.settings.zoom, 0.5, 2.5)
+                        };
+                        let mut zoom = current;
                         if theme::soft_button(ui, &palette, None, "+", false).clicked() {
-                            zoom = (zoom + 0.1).min(2.5);
+                            zoom = (zoom + 0.1).min(max);
                         }
                         theme::text(
                             ui,
@@ -1634,11 +1639,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             palette.text,
                         );
                         if theme::soft_button(ui, &palette, None, "-", false).clicked() {
-                            zoom = (zoom - 0.1).max(0.5);
+                            zoom = (zoom - 0.1).max(min);
                         }
-                        if (zoom - app.settings.zoom).abs() > 0.001 {
-                            app.settings.zoom = zoom;
-                            ui.ctx().set_zoom_factor(zoom);
+                        if (zoom - current).abs() > 0.001 {
+                            if cfg!(windows) {
+                                app.settings.page_text_scale = zoom;
+                            } else {
+                                app.settings.zoom = zoom;
+                                ui.ctx().set_zoom_factor(zoom);
+                            }
                             app.mark_settings_dirty();
                         }
                     });

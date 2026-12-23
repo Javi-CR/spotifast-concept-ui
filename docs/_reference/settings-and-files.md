@@ -409,6 +409,7 @@ main fields are:
 | `winamp_window` | `false` | The window is the Winamp mini player |
 | `winamp_show_taskbar` | `true` | Windows since 0.8.0, and Linux X11 sessions: show the Winamp window's taskbar button; the main window always keeps its button. Wayland and macOS ignore it |
 | `custom_titlebar` | `false` | Linux only. Windows uses an integrated navigation and title bar. |
+| `page_text_scale` | 1.0 | Windows page text size (0.8–1.2), independent of header and cover sizes. |
 | `surfaces` | Graphite, Mica | Windows appearance settings for material, window and content colours, transparency, card opacity and text. Restore appearance selects dark mode and Graphite. |
 | `skin` | `Spotifast Wide` | File or folder name in the skins folder, or `Spotifast Tall` or `Spotifast Wide`; blank uses the built-in Winamp skin |
 | `random_skin` | `false` | Since 0.11.0: pick a different skin (built-in or installed) each time the mini player opens; `skin` holds the one picked |

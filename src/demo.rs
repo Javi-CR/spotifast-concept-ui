@@ -2722,6 +2722,9 @@ mod tests {
         use egui::accesskit::{Action as AccessibleAction, Role};
         for &locale in Locale::value_variants() {
             let (ctx, mut app) = accessible_app(&format!("translated-sidebar-{locale:?}"));
+            if cfg!(windows) {
+                app.settings.sidebar_width = 1.;
+            }
             app.locale = locale;
             accessible_frame(&ctx, &mut app, vec![]);
             let tree = accessible_frame(&ctx, &mut app, vec![]);
@@ -2729,7 +2732,39 @@ mod tests {
             let search = accessible_node(&tree, &gettext(locale, "Search"), Role::Button);
             accessible_node(&tree, &gettext(locale, "Create a playlist"), Role::Button);
             accessible_node(&tree, &gettext(locale, "Albums"), Role::Button);
-            accessible_node(&tree, &gettext(locale, "Artists"), Role::Button);
+            if cfg!(windows) {
+                let bounds = |label: &'static str| {
+                    let id = accessible_node(&tree, &gettext(locale, label), Role::Button);
+                    tree.nodes
+                        .iter()
+                        .find(|(key, _)| *key == id)
+                        .unwrap()
+                        .1
+                        .bounds()
+                        .unwrap()
+                };
+                let first = bounds("Playlists");
+                let middle = bounds("Albums");
+                let last = bounds("Podcasts");
+                assert_eq!(first.y0, middle.y0);
+                assert_eq!(first.y0, last.y0);
+                assert!(first.x1 <= middle.x0 && middle.x1 <= last.x0);
+                assert!(
+                    last.x1 <= f64::from(app.settings.sidebar_width) - 6.,
+                    "{locale:?} filters need {} at width {}",
+                    last.x1,
+                    app.settings.sidebar_width
+                );
+                assert!(
+                    !tree
+                        .nodes
+                        .iter()
+                        .any(|(_, node)| node.role() == Role::Button
+                            && node.label() == Some(gettext(locale, "Artists").as_ref()))
+                );
+            } else {
+                accessible_node(&tree, &gettext(locale, "Artists"), Role::Button);
+            }
             let liked = accessible_node(&tree, &gettext(locale, "Liked Songs"), Role::Button);
             accessible_frame(
                 &ctx,
@@ -3923,18 +3958,24 @@ mod tests {
             app.library.shows.next_offset = Some(50);
             view_frame(&ctx, &mut app, vec![], view);
             let painted = view_frame(&ctx, &mut app, vec![], view);
-            let position = painted
-                .iter()
-                .find(|(text, _)| text == label)
-                .unwrap()
-                .1
-                .center();
-            view_frame(
-                &ctx,
-                &mut app,
-                pointer_click(position, egui::PointerButton::Primary),
-                view,
-            );
+            if cfg!(windows) && shelf == LibraryShelf::Artists {
+                // The Windows header omits Artists. Exercise paging directly.
+                assert!(!painted.iter().any(|(text, _)| text == label));
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique("sidebar-filter"), shelf));
+            } else {
+                let position = painted
+                    .iter()
+                    .find(|(text, _)| text == label)
+                    .unwrap()
+                    .1
+                    .center();
+                view_frame(
+                    &ctx,
+                    &mut app,
+                    pointer_click(position, egui::PointerButton::Primary),
+                    view,
+                );
+            }
             app.actions.clear();
             view_frame(&ctx, &mut app, vec![], view);
             assert!(
@@ -4445,6 +4486,22 @@ mod tests {
             .collect()
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_appearance_lists_system_and_solid_graphite_without_glass_controls() {
+        let (ctx, mut app) = accessible_app("windows-appearance");
+        app.settings.theme = crate::settings::ThemeChoice::System;
+        app.settings.surfaces.material = crate::surfaces::Material::Off;
+        app.locale = crate::i18n::Locale::Spanish;
+        let text = settings_text(&ctx, &mut app, "Apariencia").join(" ");
+        for label in ["Sistema", "Claro", "Oscuro", "Grafito", "Predeterminado"] {
+            assert!(text.contains(label), "{label} missing from {text}");
+        }
+        assert!(!text.contains("Transparente"));
+        assert!(!text.contains("Transparencia"));
+        app.backend.shutdown();
+    }
+
     #[test]
     fn storage_shows_measured_sizes_and_refreshes_after_clearing() {
         use crate::storage::Size;
@@ -4687,7 +4744,14 @@ mod tests {
         let (ctx, mut app) = accessible_app("settings-search-text");
         for (query, row) in [
             ("without a cover", "Compact track list"),
-            ("Ctrl+0", "Interface zoom"),
+            (
+                "Ctrl+0",
+                if cfg!(windows) {
+                    "Page text size"
+                } else {
+                    "Interface zoom"
+                },
+            ),
             ("Rust", "About"),
             ("installs them the next time", "Update automatically"),
         ] {
@@ -11067,6 +11131,16 @@ mod tests {
         app.backend.shutdown();
     }
 
+    // At 1280x800 Windows embeds the player below the page. Target its
+    // actual cover instead of assuming the transport starts at the window edge.
+    fn player_drag_origin(ctx: &egui::Context) -> egui::Pos2 {
+        let player =
+            egui::containers::panel::PanelState::load(ctx, crate::ui::body_panel_id("player-bar"))
+                .expect("player is visible")
+                .outer_rect;
+        egui::pos2(player.left() + 40., player.center().y)
+    }
+
     /// The cover and title in the bottom-left player are a song source, not
     /// just links. The sidebar can therefore receive the same complete row it
     /// receives when a table song is dragged.
@@ -11101,7 +11175,7 @@ mod tests {
             frame(&ctx, &mut app);
         }
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = player_drag_origin(&ctx);
         frame_events(
             &ctx,
             &mut app,
@@ -11175,7 +11249,7 @@ mod tests {
 
         // Drag the now-playing song from the bottom-left player, same
         // starting point as the equivalent playlist-insert test.
-        let start = egui::pos2(40.0, 755.0);
+        let start = player_drag_origin(&ctx);
         frame_events(
             &ctx,
             &mut app,
@@ -11245,7 +11319,7 @@ mod tests {
         // close/save buttons and tab chips.
         let end = egui::pos2(1100.0, 300.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = player_drag_origin(&ctx);
         frame_events(
             &ctx,
             &mut app,
@@ -11759,7 +11833,14 @@ mod tests {
             &mut app,
             vec![egui::Event::PointerMoved(egui::pos2(
                 start.x,
-                800.0 - crate::theme::PLAYER_BAR_HEIGHT - 14.0,
+                egui::containers::panel::PanelState::load(
+                    &ctx,
+                    crate::ui::body_panel_id("queue-panel"),
+                )
+                .unwrap()
+                .outer_rect
+                .bottom()
+                    - 14.,
             ))],
         );
         for _ in 0..400 {
@@ -11869,7 +11950,7 @@ mod tests {
         let button = bounds_of(button);
 
         let drag_to = |app: &mut App, end: egui::Pos2| {
-            let start = egui::pos2(40.0, 755.0);
+            let start = player_drag_origin(&ctx);
             frame_events(
                 &ctx,
                 app,
@@ -11960,7 +12041,7 @@ mod tests {
         let target_row = row_rect("Queued 1");
         let end = egui::pos2(target_row.left() + 130.0, target_row.top() + 1.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = player_drag_origin(&ctx);
         frame_events(
             &ctx,
             &mut app,
@@ -12038,7 +12119,7 @@ mod tests {
         // still appends at the end, ignoring the row it landed on.
         let end = egui::pos2(bounds.x0 as f32 + 130.0, bounds.y0 as f32 + 2.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = player_drag_origin(&ctx);
         frame_events(
             &ctx,
             &mut app,
@@ -12376,7 +12457,7 @@ mod tests {
             let tree = accessible_frame(&ctx, &mut app, vec![]);
             let target = row(&tree, "Liked Songs").center();
             app.saved.insert("spotify:track:trk0".into(), false);
-            let source = egui::pos2(40.0, 755.0);
+            let source = player_drag_origin(&ctx);
             accessible_frame(
                 &ctx,
                 &mut app,
@@ -12481,7 +12562,7 @@ mod tests {
                         let row = row_rect(source_item.name());
                         egui::pos2(row.left() + 80.0, row.center().y)
                     } else {
-                        egui::pos2(40.0, 755.0)
+                        player_drag_origin(&ctx)
                     };
                     let row = row_rect(&format!("Destination {}", position.min(3)));
                     let end = egui::pos2(
@@ -12943,7 +13024,14 @@ mod tests {
                 &mut app,
                 vec![egui::Event::PointerMoved(egui::pos2(
                     112.0,
-                    800.0 - crate::theme::PLAYER_BAR_HEIGHT - 14.0,
+                    egui::containers::panel::PanelState::load(
+                        &ctx,
+                        crate::ui::root_panel_id("sidebar"),
+                    )
+                    .unwrap()
+                    .outer_rect
+                    .bottom()
+                        - 14.,
                 ))],
             );
             for _ in 0..400 {
@@ -13752,24 +13840,37 @@ mod tests {
                         );
                         output.textures_delta.clear();
                     }
-                    let rect = |name: &str| {
-                        egui::containers::panel::PanelState::load(
-                            &ctx,
-                            crate::ui::root_panel_id(name),
-                        )
-                        .expect("the panel was drawn")
-                        .outer_rect
+                    let rect = |key: egui::Id| {
+                        egui::containers::panel::PanelState::load(&ctx, key)
+                            .expect("the panel was drawn")
+                            .outer_rect
                     };
-                    let side = rect(&format!("{panel}-panel"));
-                    let library = rect("sidebar");
-                    let player = rect("player-bar");
-                    assert_eq!(side.top(), library.top(), "{panel} at {width} in {theme}");
-                    assert_eq!(side.top(), 0.0, "{panel} must start at the window top");
-                    assert_eq!(side.bottom(), player.top());
+                    let side = rect(crate::ui::body_panel_id(&format!("{panel}-panel")));
+                    let library = rect(crate::ui::root_panel_id("sidebar"));
                     let search = ctx
                         .read_response(egui::Id::unique("global-search"))
                         .unwrap();
-                    assert!(side.top() < search.rect.top());
+                    if cfg!(windows) {
+                        let embedded =
+                            width - library.width() - 16. >= crate::window::MAIN_MIN_SIZE[0];
+                        let player = rect(if embedded {
+                            crate::ui::body_panel_id("player-bar")
+                        } else {
+                            crate::ui::root_panel_id("player-bar")
+                        });
+                        assert_eq!(side.top(), library.top() + 2.);
+                        assert!(search.rect.bottom() <= side.top());
+                        assert_eq!(
+                            side.bottom(),
+                            player.top() - if embedded { 0. } else { 22. }
+                        );
+                    } else {
+                        let player = rect(crate::ui::root_panel_id("player-bar"));
+                        assert_eq!(side.top(), library.top(), "{panel} at {width} in {theme}");
+                        assert_eq!(side.top(), 0.0, "{panel} must start at the window top");
+                        assert_eq!(side.bottom(), player.top());
+                        assert!(side.top() < search.rect.top());
+                    }
                 }
             }
             app.backend.shutdown();

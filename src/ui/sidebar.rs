@@ -9,7 +9,7 @@ use crate::model::{Action, Dialog, DragEntry, DragTrack, Loadable, Page};
 use crate::settings::{LIKED_SONGS_KEY, LibraryShelf as Filter, LibrarySort};
 use crate::theme::{self, Icon, Palette};
 
-const DEFAULT_ROW_HEIGHT: f32 = 60.0;
+const DEFAULT_ROW_HEIGHT: f32 = if cfg!(windows) { 54. } else { 60. };
 const COMPACT_ROW_HEIGHT: f32 = 32.0;
 
 struct Entry {
@@ -526,13 +526,36 @@ fn permute<T>(entries: &mut [T], order: &[usize]) {
     }
 }
 
+fn shelves(locale: Locale) -> impl Iterator<Item = (Filter, std::borrow::Cow<'static, str>)> {
+    [
+        (Filter::Playlists, gettext(locale, "Playlists")),
+        (Filter::Albums, gettext(locale, "Albums")),
+        (Filter::Artists, gettext(locale, "Artists")),
+        (Filter::Podcasts, gettext(locale, "Podcasts")),
+    ]
+    .into_iter()
+    .filter(|(filter, _)| !cfg!(windows) || *filter != Filter::Artists)
+}
+
+pub(crate) fn minimum_width(ui: &egui::Ui, locale: Locale) -> f32 {
+    if !cfg!(windows) {
+        return super::SIDEBAR_MIN_WIDTH;
+    }
+    // Compact XSmall uses six points per side instead of Small's twelve.
+    // Both styles measure the same label. Round each to the pixel grid.
+    let labels = shelves(locale)
+        .map(|(_, label)| theme::soft_button_width(ui, &label).ceil() - 12.)
+        .sum::<f32>();
+    (labels + 12. + 8. + 2. * 6. + 2.).clamp(super::SIDEBAR_MIN_WIDTH, 600.)
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let expanded_art = has_expanded_art(app);
     let floating_art = app.settings.sidebar_grid && expanded_art;
     // The traffic lights float over the top-left of the sidebar now, so the
     // first nav row has to start below them.
-    let top = 12
+    let top = (if cfg!(windows) { 4 } else { 12 })
         + theme::titlebar_inset(ui.ctx()) as i8
         + super::linux_left_controls_inset(ui.ctx()) as i8;
     let beside = if app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel {
@@ -543,7 +566,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let fit = super::yielding_panel(
         ui,
         "sidebar",
-        super::SIDEBAR_MIN_WIDTH..=600.0,
+        minimum_width(ui, app.locale)..=600.0,
         app.settings.sidebar_width,
         ui.available_width()
             - super::topbar::least_width(ui.ctx())
@@ -1004,18 +1027,22 @@ fn nav_row(
     label: &str,
     active: bool,
 ) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), if cfg!(windows) { 36. } else { 40. }),
+        Sense::click(),
+    );
     if ui.is_rect_visible(rect) {
         let color = if active || response.hovered() {
             palette.text
         } else {
             palette.secondary
         };
+        let size = if cfg!(windows) { 20. } else { 22. };
         let icon_rect =
-            Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(22.0));
-        icon.image(color, 22.0).paint_at(ui, icon_rect);
+            Rect::from_center_size(pos2(rect.left() + size, rect.center().y), Vec2::splat(size));
+        icon.image(color, size).paint_at(ui, icon_rect);
         ui.painter().text(
-            pos2(rect.left() + 46.0, rect.center().y),
+            pos2(rect.left() + size * 2. + 2., rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
             theme::bold(15.0),
@@ -1037,7 +1064,7 @@ fn create_playlist(app: &mut App) {
     }));
 }
 
-pub(super) const RAIL_WIDTH: f32 = 68.;
+pub(super) const RAIL_WIDTH: f32 = ROW_ART + 24.;
 
 /// Use the same ordered shelf and entry actions in both sidebar sizes.
 pub(super) fn rail(app: &mut App, ui: &mut egui::Ui) {
@@ -1059,7 +1086,7 @@ pub(super) fn rail(app: &mut App, ui: &mut egui::Ui) {
                 if matches!(icon, Icon::Library) {
                     ui.separator();
                 }
-                let (rect, response) = ui.allocate_exact_size(vec2(44., 38.), Sense::click());
+                let (rect, response) = ui.allocate_exact_size(vec2(ROW_ART, 36.), Sense::click());
                 if response.hovered() || selected {
                     ui.painter().rect_filled(rect, 9., p.surface_hover);
                 }
@@ -1089,11 +1116,11 @@ pub(super) fn rail(app: &mut App, ui: &mut egui::Ui) {
             playlist_rows(app, sort, "", &mut entries);
             order_entries(app, Filter::Playlists, sort, &mut entries);
             ui.spacing_mut().item_spacing.y = 10.;
-            egui::ScrollArea::vertical().show_rows(ui, 44., entries.len(), |ui, rows| {
+            egui::ScrollArea::vertical().show_rows(ui, ROW_ART, entries.len(), |ui, rows| {
                 for index in rows {
                     let entry = &entries[index];
                     let (rect, response) =
-                        ui.allocate_exact_size(Vec2::splat(44.), Sense::click_and_drag());
+                        ui.allocate_exact_size(Vec2::splat(ROW_ART), Sense::click_and_drag());
                     if entry.liked {
                         liked_cover(ui, rect, 7.);
                     } else {
@@ -1276,19 +1303,27 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     });
     ui.add_space(6.0);
 
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for (value, label) in [
-            (Filter::Playlists, gettext(locale, "Playlists")),
-            (Filter::Albums, gettext(locale, "Albums")),
-            (Filter::Artists, gettext(locale, "Artists")),
-            (Filter::Podcasts, gettext(locale, "Podcasts")),
-        ] {
-            if theme::soft_button(ui, &palette, None, &label, filter == value).clicked() {
+    let filters = |ui: &mut egui::Ui| {
+        ui.spacing_mut().item_spacing = vec2(6., 6.);
+        for (value, label) in shelves(locale) {
+            let button = fastframe_ui::Button::new(label.as_ref())
+                .style(&crate::look::SOFT)
+                .selected(filter == value);
+            let button = if cfg!(windows) {
+                button.size(fastframe_ui::Size::XSmall).compact()
+            } else {
+                button.size(fastframe_ui::Size::Small)
+            };
+            if ui.add(button).clicked() {
                 filter = value;
             }
         }
-    });
+    };
+    if cfg!(windows) {
+        ui.horizontal(filters);
+    } else {
+        ui.horizontal_wrapped(filters);
+    }
     let sort = selected_sort(app, filter);
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
@@ -1720,7 +1755,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                     } else {
                         let cover_rect = Rect::from_center_size(
                             pos2(
-                                rect.left() + LIBRARY_ITEM_PADDING + indent + 22.0,
+                                rect.left() + LIBRARY_ITEM_PADDING + indent + ROW_ART / 2.,
                                 rect.center().y,
                             ),
                             Vec2::splat(ROW_ART),
@@ -1733,7 +1768,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                                 &palette,
                                 entry.image.as_deref(),
                                 cover_rect,
-                                if entry.round { 22.0 } else { 6.0 },
+                                if entry.round { ROW_ART / 2. } else { 6.0 },
                                 if entry.round { Icon::User } else { Icon::Music },
                                 Some(app.backend.art()),
                             );
@@ -1837,7 +1872,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
 const EXPANDED_ART_GAP: f32 = 10.0;
 const LIBRARY_ITEM_PADDING: f32 = 8.0;
 /// The cover of a list row.
-const ROW_ART: f32 = 44.0;
+const ROW_ART: f32 = if cfg!(windows) { 38. } else { 44. };
 const GRID_MIN_CARD_WIDTH: f32 = 108.0;
 const GRID_MAX_COLUMNS: usize = 4;
 const GRID_TEXT_HEIGHT: f32 = 44.0;

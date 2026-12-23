@@ -11,10 +11,10 @@ use crate::model::{Action, BackgroundActivity, Page};
 use crate::theme::{self, Icon, Palette};
 
 /// The gap the bar keeps between everything it lays out.
-const ITEM_SPACING: f32 = 8.0;
+const ITEM_SPACING: f32 = if cfg!(windows) { 5. } else { 8. };
 /// The account avatar, and the icon in each of the three buttons beside it.
-const AVATAR_SIZE: f32 = 36.0;
-const ICON_BUTTON_ICON: f32 = 19.0;
+const AVATAR_SIZE: f32 = if cfg!(windows) { 30. } else { 36. };
+const ICON_BUTTON_ICON: f32 = if cfg!(windows) { 17. } else { 19. };
 /// `theme::icon_button` pads its icon by 12 px.
 const ICON_BUTTON_SIZE: f32 = ICON_BUTTON_ICON + 12.0;
 const SPINNER_SIZE: f32 = 15.0;
@@ -165,7 +165,7 @@ fn nav_button(
     tooltip: &str,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::splat(32.0),
+        Vec2::splat(if cfg!(windows) { 28. } else { 32. }),
         if enabled {
             Sense::click()
         } else {
@@ -191,7 +191,7 @@ fn nav_button(
         } else {
             palette.secondary
         };
-        theme::paint_icon(ui, icon, rect, 20.0, color);
+        theme::paint_icon(ui, icon, rect, if cfg!(windows) { 18. } else { 20. }, color);
     }
     theme::focus_ring(ui, &response);
     if enabled {
@@ -250,6 +250,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             });
             ui.spacing_mut().item_spacing.x = ITEM_SPACING;
             if cfg!(windows) {
+                let title_width = (width * 0.19).clamp(96., 280.);
+                song_title(
+                    app,
+                    ui,
+                    title_width.min((app.settings.sidebar_width - 10.).max(96.)),
+                );
                 let tip = if app.settings.sidebar_visible {
                     gettext(locale, "Hide sidebar (Ctrl+B)")
                 } else {
@@ -350,7 +356,27 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 badge_width(device_galley.as_ref(), DEVICE_BADGE_PADDING, labels)
                     + badge_width(update_galley.as_ref(), UPDATE_BADGE_PADDING, labels)
             };
+            let name_width = if cfg!(windows) && width >= 890. {
+                app.user.as_ref().map_or(0., |u| {
+                    let name = u.name();
+                    if name.is_empty() {
+                        return 0.;
+                    }
+                    crate::bidi::layout_line(ui.painter(), name, theme::medium(13.5), palette.text)
+                        .size()
+                        .x
+                        .min(100.)
+                        + 24.
+                })
+            } else {
+                0.
+            };
             let controls = RIGHT_CONTROLS_WIDTH
+                + if cfg!(windows) {
+                    name_width - ICON_BUTTON_SIZE - ITEM_SPACING
+                } else {
+                    0.
+                }
                 - if !app.visualizers_available() {
                     ICON_BUTTON_SIZE + ITEM_SPACING
                 } else {
@@ -375,24 +401,22 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.ctx().data_mut(|data| data.insert_temp(lead_id(), lead));
             let mut fit = topbar_fit(search_room, controls, badges(true), badges(false));
             if cfg!(windows) {
-                // Keep the centre fixed even when badges appear on just one side.
-                let centre = ui.ctx().content_rect().center().x;
-                let right = ui.max_rect().right() - window_controls.topbar_width - controls;
-                let labels = right - badges(true) - centre >= 130.;
-                let half = (centre - ui.cursor().left())
-                    .min(right - badges(labels) - centre - 12.)
-                    .min(230.);
-                if half >= 42. {
-                    song_title(app, ui, centre, half);
-                }
-                fit.labels = labels;
-            } else {
-                search(app, ui, fit.search);
+                // Centre on the window until either group needs the space.
+                fit.labels = search_room - controls - badges(true) >= SEARCH_IDEAL;
+                let room = search_room - controls - badges(fit.labels);
+                fit.search = room.clamp(SEARCH_MIN, 510.);
+                let start = ui.ctx().content_rect().center().x - fit.search / 2.;
+                ui.add_space((start - ui.cursor().left()).clamp(0., (room - fit.search).max(0.)));
             }
+            search(app, ui, fit.search);
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(window_controls.topbar_width);
-                ui.add_space(super::widgets::PAGE_PADDING);
+                ui.add_space(if cfg!(windows) {
+                    10.
+                } else {
+                    super::widgets::PAGE_PADDING
+                });
                 // Account.
                 let (name, avatar) = app
                     .user
@@ -404,8 +428,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         )
                     })
                     .unwrap_or_default();
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::splat(AVATAR_SIZE), Sense::click());
+                let (rect, response) = ui.allocate_exact_size(
+                    vec2(AVATAR_SIZE + name_width, AVATAR_SIZE),
+                    Sense::click(),
+                );
                 let account_label = if name.is_empty() {
                     gettext(locale, "Account")
                 } else {
@@ -420,15 +446,43 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     } else {
                         palette.surface
                     };
-                    ui.painter().circle_filled(rect.center(), 18.0, fill);
-                    let inner = egui::Rect::from_center_size(rect.center(), Vec2::splat(28.0));
+                    let inner = if cfg!(windows) {
+                        if response.hovered() || response.has_focus() {
+                            ui.painter().rect_filled(rect, 5., fill);
+                        }
+                        let y = rect.center().y;
+                        if name_width > 0. {
+                            caption_text(
+                                ui,
+                                &name,
+                                rect.left() + 34.,
+                                rect.right() - 19.,
+                                y,
+                                palette.text,
+                            );
+                            theme::paint_icon(
+                                ui,
+                                Icon::ChevronDown,
+                                egui::Rect::from_center_size(
+                                    pos2(rect.right() - 10., y),
+                                    Vec2::splat(14.),
+                                ),
+                                12.,
+                                palette.secondary,
+                            );
+                        }
+                        egui::Rect::from_center_size(pos2(rect.left() + 15., y), Vec2::splat(24.))
+                    } else {
+                        ui.painter().circle_filled(rect.center(), 18.0, fill);
+                        egui::Rect::from_center_size(rect.center(), Vec2::splat(28.0))
+                    };
                     match avatar.as_deref() {
                         Some(url) => super::widgets::paint_cover(
                             ui,
                             &palette,
                             Some(url),
                             inner,
-                            14.0,
+                            inner.width() / 2.,
                             Icon::User,
                             Some(app.backend.art()),
                         ),
@@ -439,8 +493,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                 .unwrap_or('?')
                                 .to_uppercase()
                                 .to_string();
-                            ui.painter()
-                                .circle_filled(inner.center(), 14.0, palette.accent);
+                            ui.painter().circle_filled(
+                                inner.center(),
+                                inner.width() / 2.,
+                                palette.accent,
+                            );
                             ui.painter().text(
                                 inner.center(),
                                 egui::Align2::CENTER_CENTER,
@@ -540,15 +597,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     ));
                 }
                 ui.add_space(4.0);
-                if theme::icon_button(
-                    ui,
-                    Icon::Settings,
-                    ICON_BUTTON_ICON,
-                    palette.secondary,
-                    palette.text,
-                    &gettext(locale, "Settings"),
-                )
-                .clicked()
+                if !cfg!(windows)
+                    && theme::icon_button(
+                        ui,
+                        Icon::Settings,
+                        ICON_BUTTON_ICON,
+                        palette.secondary,
+                        palette.text,
+                        &gettext(locale, "Settings"),
+                    )
+                    .clicked()
                 {
                     app.actions.push(Action::Open(Page::Settings));
                 }
@@ -646,43 +704,24 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     );
 }
 
-fn song_title(app: &App, ui: &egui::Ui, centre: f32, half: f32) {
-    let palette = app.palette;
-    let y = ui.max_rect().center().y;
-    let pill = egui::Rect::from_center_size(pos2(centre, y), vec2(2. * half, 28.));
-    ui.painter().rect_filled(pill, 8., palette.surface);
-    let label = app.caption();
-    let font = theme::medium(13.);
-    let text_width = ui
-        .painter()
-        .layout_no_wrap(label.into(), font.clone(), palette.text)
-        .size()
-        .x
-        .min(pill.width() - 40.);
-    let left = centre - text_width / 2. + 7.;
-    ui.painter()
-        .circle_filled(pos2(left - 11., y), 3.5, palette.accent);
-    crate::bidi::paint_line(
-        &ui.painter().with_clip_rect(pill),
-        left,
-        pill.right() - 12.,
+fn song_title(app: &App, ui: &mut egui::Ui, width: f32) {
+    let (_, rect) = ui.allocate_space(vec2(width, 28.));
+    let y = rect.center().y;
+    theme::logo(ui, pos2(rect.left() + 9., y), 18.);
+    caption_text(
+        ui,
+        app.caption(),
+        rect.left() + 25.,
+        rect.right(),
         y,
-        label,
-        font,
-        palette.text,
+        app.palette.text,
     );
 }
 
-pub(super) fn page_search(app: &mut App, ui: &mut egui::Ui) {
-    ui.allocate_ui_with_layout(
-        vec2(ui.available_width(), theme::TOP_BAR_HEIGHT),
-        Layout::left_to_right(Align::Center),
-        |ui| {
-            ui.add_space(super::widgets::PAGE_PADDING);
-            let width = (ui.available_width() - super::widgets::PAGE_PADDING).max(1.);
-            search(app, ui, width);
-        },
-    );
+fn caption_text(ui: &egui::Ui, label: &str, left: f32, right: f32, y: f32, color: egui::Color32) {
+    let galley = super::widgets::ellipsized(ui, label, theme::medium(13.5), color, right - left, 1);
+    ui.painter()
+        .galley(pos2(left, y - galley.size().y / 2.), galley, color);
 }
 
 fn search(app: &mut App, ui: &mut egui::Ui, search_width: f32) {

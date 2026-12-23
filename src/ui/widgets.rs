@@ -3540,7 +3540,11 @@ pub fn search_field(
     hint: &str,
     width: f32,
 ) -> egui::Response {
-    let height = 34.0;
+    let height = if cfg!(windows) && id == egui::Id::unique("global-search") {
+        29.
+    } else {
+        34.
+    };
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let has_focus = ui.memory(|memory| memory.has_focus(id));
     let fill = if has_focus {

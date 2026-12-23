@@ -79,7 +79,7 @@ impl Default for Surfaces {
 
 // Dark and light variants of each pair, ordered as window and body.
 pub const PRESETS: [(&str, [u32; 2], [u32; 2]); 8] = [
-    ("Graphite", [0x2e3238, 0x141517], [0xd2d5da, 0xf4f5f6]),
+    ("Graphite", [0x15181c, 0x0f1114], [0xd2d5da, 0xf4f5f6]),
     ("Plum", [0x3e1c4a, 0x1a0d1e], [0xe0c4e9, 0xf7f2f8]),
     ("Ocean", [0x17384f, 0x0b141f], [0xbfd9ed, 0xf1f5f9]),
     ("Forest", [0x1f4733, 0x0e1d18], [0xc6e3d4, 0xf2f8f6]),
@@ -110,7 +110,9 @@ fn tone(color: [u8; 3], intensity: u8, dark: bool) -> Color32 {
 impl Surfaces {
     /// Earlier builds stored a dormant Plum index even with no preset selected.
     pub fn migrate(&mut self) {
-        if self.colors == Colors::Original {
+        if self.colors == Colors::Original
+            || (self.material == Material::Off && self.colors == Colors::Neutral)
+        {
             self.colors = Colors::Preset;
             self.preset = 0;
         }
@@ -154,8 +156,7 @@ impl Surfaces {
     pub fn layers(&self, p: &Palette, available: bool) -> [Color32; 2] {
         let cap = match self.material {
             Material::Off => 0.,
-            Material::Mica => 0.25,
-            Material::Acrylic => 1.,
+            Material::Mica | Material::Acrylic => 1.,
         };
         let [window, body] = match self.colors {
             Colors::Original | Colors::Preset => [self.preset_transparency; 2],
@@ -173,5 +174,53 @@ impl Surfaces {
             p.panel.gamma_multiply(opacity(window)),
             p.window.gamma_multiply(opacity(body)),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn graphite_matches_original_dark_and_preserves_light() {
+        let s = Surfaces::default();
+        let dark = Palette::dark();
+        assert_eq!(s.pair(0, true), [dark.panel, dark.window]);
+        assert_eq!(
+            s.pair(0, false),
+            [rgb([210, 213, 218]), rgb([244, 245, 246])]
+        );
+    }
+
+    #[test]
+    fn solid_material_migrates_transparent_style_without_losing_sliders() {
+        let mut s = Surfaces {
+            material: Material::Off,
+            colors: Colors::Neutral,
+            neutral_transparency: [90, 60],
+            ..Default::default()
+        };
+        s.migrate();
+        assert_eq!(s.colors, Colors::Preset);
+        assert_eq!(s.neutral_transparency, [90, 60]);
+        assert_eq!(s.preset, 0);
+    }
+
+    #[test]
+    fn both_materials_apply_the_full_slider_range_only_with_a_backdrop() {
+        let p = Palette::dark();
+        for material in [Material::Mica, Material::Acrylic] {
+            let s = Surfaces {
+                material,
+                colors: Colors::Neutral,
+                neutral_transparency: [100, 50],
+                ..Default::default()
+            };
+            assert_eq!(
+                s.layers(&p, true),
+                [Color32::TRANSPARENT, p.window.gamma_multiply(0.5)]
+            );
+            assert_eq!(s.layers(&p, false), [p.panel, p.window]);
+        }
     }
 }

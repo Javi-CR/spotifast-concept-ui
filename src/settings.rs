@@ -394,6 +394,8 @@ pub struct Settings {
     pub library_by_you: bool,
     /// Interface zoom, egui's zoom factor; Ctrl+plus/minus changes it.
     pub zoom: f32,
+    /// Windows page text scale, independent of window geometry.
+    pub page_text_scale: f32,
     /// The Winamp window is open.
     pub winamp_window: bool,
     /// Windows and X11: keep a taskbar button while the Winamp window is visible.
@@ -532,7 +534,7 @@ impl Default for Settings {
             art_expanded: false,
             sidebar_compact: false,
             sidebar_grid: false,
-            sidebar_width: 250.0,
+            sidebar_width: if cfg!(windows) { 232. } else { 250. },
             lyrics_width: 360.0,
             queue_width: 360.0,
             tracklist_compact: false,
@@ -557,6 +559,7 @@ impl Default for Settings {
             library_sort: std::collections::BTreeMap::new(),
             library_by_you: false,
             zoom: 1.0,
+            page_text_scale: 1.0,
             winamp_window: false,
             winamp_show_taskbar: true,
             custom_titlebar: false,
@@ -711,6 +714,9 @@ impl Settings {
                 });
                 settings.migrate_proxy(text);
                 settings.surfaces.migrate();
+                if cfg!(windows) && settings.sidebar_width == 250. {
+                    settings.sidebar_width = Self::default().sidebar_width;
+                }
                 settings.forget_unusable_screen_rate();
                 settings.proxy_password_legacy = !settings.proxy_password.is_empty();
                 settings

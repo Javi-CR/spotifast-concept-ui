@@ -266,7 +266,7 @@ pub const PLAYER_BAR_HEIGHT: f32 = 88.0;
 /// has to suit the other, or the window would jump on the swap.
 pub const SIDE_PANEL_MIN_WIDTH: f32 = 280.0;
 pub const TOP_BAR_HEIGHT: f32 = 56.0;
-pub const CUSTOM_TOP_BAR_HEIGHT: f32 = 44.0;
+pub const CUSTOM_TOP_BAR_HEIGHT: f32 = if cfg!(windows) { 38. } else { 44. };
 
 /// Keep the custom Windows header close to its 36-point caption controls.
 /// Linux's custom title bar keeps the ordinary height.
@@ -291,20 +291,36 @@ pub fn titlebar_inset(ctx: &egui::Context) -> f32 {
     }
 }
 
+thread_local! {
+    static TEXT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) };
+}
+
+/// Scope explicit fonts to the current UI pass, including nested panels.
+pub(crate) fn with_text_scale(scale: f32, draw: impl FnOnce()) {
+    struct Restore(f32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TEXT_SCALE.set(self.0);
+        }
+    }
+    let _restore = Restore(TEXT_SCALE.replace(scale));
+    draw();
+}
+
 pub fn regular(size: f32) -> egui::FontId {
-    fastframe_fonts::Weight::Regular.font_id(size)
+    fastframe_fonts::Weight::Regular.font_id(size * TEXT_SCALE.get())
 }
 
 pub fn medium(size: f32) -> egui::FontId {
-    fastframe_fonts::Weight::Medium.font_id(size)
+    fastframe_fonts::Weight::Medium.font_id(size * TEXT_SCALE.get())
 }
 
 pub fn semibold(size: f32) -> egui::FontId {
-    fastframe_fonts::Weight::SemiBold.font_id(size)
+    fastframe_fonts::Weight::SemiBold.font_id(size * TEXT_SCALE.get())
 }
 
 pub fn bold(size: f32) -> egui::FontId {
-    fastframe_fonts::Weight::Bold.font_id(size)
+    fastframe_fonts::Weight::Bold.font_id(size * TEXT_SCALE.get())
 }
 
 /// How the desktop renders text, read once per process.

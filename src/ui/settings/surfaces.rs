@@ -1,7 +1,7 @@
 //! Windows appearance, using the same cards, filters and controls as Settings.
 use super::{RowText, filtered_row, section, setting_slider};
 use crate::app::App;
-use crate::i18n::{Locale, gettext};
+use crate::i18n::{Locale, gettext, pgettext};
 use crate::model::Action;
 use crate::settings::ThemeChoice;
 use crate::surfaces::{Colors, Material, PRESETS, Surfaces};
@@ -99,18 +99,30 @@ fn combinations(ui: &mut Ui, p: &Palette, locale: Locale, s: &mut Surfaces) {
 fn text_colors(ui: &mut Ui, p: &Palette, s: &mut Surfaces) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4., 4.);
-        for rgb in [
-            [243, 243, 246],
-            [11, 26, 34],
-            [57, 133, 239],
-            [106, 81, 236],
-            [185, 73, 223],
-            [236, 81, 159],
-            [239, 57, 72],
-            [249, 114, 36],
-            [244, 196, 37],
-            [35, 199, 117],
-        ] {
+        let tones = if p.dark {
+            [
+                [209, 219, 232],
+                [235, 210, 242],
+                [182, 222, 251],
+                [183, 232, 208],
+                [250, 219, 191],
+                [212, 204, 254],
+                [251, 201, 215],
+                [171, 228, 225],
+            ]
+        } else {
+            [
+                [47, 59, 74],
+                [84, 45, 94],
+                [21, 66, 100],
+                [26, 77, 55],
+                [103, 55, 25],
+                [65, 49, 111],
+                [102, 35, 58],
+                [17, 73, 73],
+            ]
+        };
+        for rgb in [[243, 243, 246], [11, 26, 34]].into_iter().chain(tones) {
             let [r, g, b] = rgb;
             let label = format!("#{r:02X}{g:02X}{b:02X}");
             if swatch(
@@ -127,11 +139,10 @@ fn text_colors(ui: &mut Ui, p: &Palette, s: &mut Surfaces) {
     });
 }
 
-fn mode_name(locale: Locale, dark: bool) -> std::borrow::Cow<'static, str> {
-    if dark {
-        gettext(locale, "Dark")
-    } else {
-        gettext(locale, "Light")
+fn mode_name(locale: Locale, mode: ThemeChoice) -> std::borrow::Cow<'static, str> {
+    match mode {
+        ThemeChoice::System => pgettext(locale, "language", "System"),
+        _ => mode.label(locale),
     }
 }
 
@@ -139,10 +150,10 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
     let locale = app.locale;
     let p = app.palette;
     let mut s = app.settings.surfaces;
-    let mut dark = p.dark;
+    let mut mode = app.settings.theme;
     let appearance = gettext(locale, "Appearance");
     let materials = [
-        (Material::Off, gettext(locale, "Off")),
+        (Material::Off, gettext(locale, "Default")),
         (Material::Mica, "Mica".into()),
         (Material::Acrylic, gettext(locale, "Acrylic")),
     ];
@@ -168,7 +179,10 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
             Control::Material,
             RowText::new(gettext(locale, "Window background"), material_hint),
         ),
-        (Control::Mode, RowText::new(gettext(locale, "Mode"), "")),
+        (
+            Control::Mode,
+            RowText::new(pgettext(locale, "proxy", "Mode"), ""),
+        ),
     ];
     let colors = [
         (
@@ -262,7 +276,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
         .iter()
         .find(|x| x.0 == s.colors)
         .map_or("", |x| x.1.as_ref());
-    let mut summary = format!("{} · {} · {}", mode_name(locale, dark), material, scheme);
+    let mut summary = format!("{} · {} · {}", mode_name(locale, mode), material, scheme);
     if preset {
         summary.push_str(&format!(" · {selected}"));
     }
@@ -293,32 +307,25 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
                                 ),
                                 Control::Mode => {
                                     ui.horizontal(|ui| {
-                                        for value in [false, true] {
+                                        for value in ThemeChoice::ALL.into_iter().rev() {
                                             if theme::soft_button(
                                                 ui,
                                                 &p,
                                                 None,
                                                 &mode_name(locale, value),
-                                                dark == value,
+                                                mode == value,
                                             )
                                             .clicked()
                                             {
-                                                dark = value;
+                                                mode = value;
                                             }
                                         }
                                     });
                                 }
                                 Control::Scheme => {
-                                    let old = s.colors;
-                                    pick(
-                                        ui,
-                                        "colours",
-                                        &mut s.colors,
-                                        &themes.each_ref().map(|(v, n)| (*v, n.as_ref())),
-                                    );
-                                    if s.colors == Colors::Neutral && old != s.colors {
-                                        dark = true;
-                                    }
+                                    let options = themes.each_ref().map(|(v, n)| (*v, n.as_ref()));
+                                    let count = if s.material == Material::Off { 2 } else { 3 };
+                                    pick(ui, "colours", &mut s.colors, &options[..count]);
                                 }
                                 Control::Combination => combinations(ui, &p, locale, &mut s),
                                 Control::Transparency => {
@@ -388,15 +395,12 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
     }
     if reset {
         s = Surfaces::default();
-        dark = true;
+        mode = ThemeChoice::Dark;
     }
-    if dark != p.dark {
-        app.actions.push(Action::SetTheme(if dark {
-            ThemeChoice::Dark
-        } else {
-            ThemeChoice::Light
-        }));
+    if mode != app.settings.theme {
+        app.actions.push(Action::SetTheme(mode));
     }
+    s.migrate();
     if s != app.settings.surfaces {
         app.actions.push(Action::SetSurfaces(s));
     }
