@@ -69,7 +69,7 @@ Spotify lyrics without changing players.
 
 ## Windows appearance
 
-The Windows header combines the track, navigation, search, the account menu and window controls.
+The Windows header combines the Spotifast logo, navigation, search, the account menu and window controls.
 Ctrl+B switches between the library and a compact column of covers. In
 **Settings → Appearance**, choose the window material, system, light or dark mode,
 colours, transparency and text. Graphite is the default combination. Windows

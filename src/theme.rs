@@ -271,7 +271,7 @@ pub const CUSTOM_TOP_BAR_HEIGHT: f32 = if cfg!(windows) { 38. } else { 44. };
 /// Keep the custom Windows header close to its 36-point caption controls.
 /// Linux's custom title bar keeps the ordinary height.
 pub fn top_bar_height() -> f32 {
-    if cfg!(windows) && fastframe_titlebar::enabled() {
+    if cfg!(windows) {
         CUSTOM_TOP_BAR_HEIGHT
     } else {
         TOP_BAR_HEIGHT

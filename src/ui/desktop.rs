@@ -23,14 +23,17 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     let [outer, inner] = app.settings.surfaces.layers(&app.palette, available);
     ui.painter().rect_filled(ui.max_rect(), 0., outer);
 
-    egui::Panel::top("desktop-header")
+    // Reserve the row first, but lay it out after the sidebar has handled
+    // this frame's drag and any width constraints from the other panels.
+    let mut header = egui::Panel::top("desktop-header")
         .exact_size(crate::theme::CUSTOM_TOP_BAR_HEIGHT)
         .resizable(false)
         .show_separator_line(false)
         .frame(egui::Frame::new())
         .show(ui, |ui| {
-            crate::theme::with_text_scale(0.9, || super::topbar::show(app, ui))
-        });
+            ui.new_child(UiBuilder::new().max_rect(ui.max_rect()))
+        })
+        .inner;
 
     // The original transport assumes at least the minimum window width.
     // At smaller sizes keep it below both columns without scaling its controls.
@@ -52,6 +55,9 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     }
     let mut bounds = ui.available_rect_before_wrap().shrink(GUTTER);
     bounds.min.y -= GUTTER - 2.;
+    crate::theme::with_text_scale(0.9, || {
+        super::topbar::show_at(app, &mut header, bounds.left())
+    });
     ui.painter().rect_filled(bounds, RADIUS, inner);
     let mut content = bounds;
     if !embedded {
@@ -115,7 +121,7 @@ pub(super) fn caption_buttons(
     labels: &fastframe_titlebar::Labels<'_>,
 ) {
     use egui::{Stroke, StrokeKind, Vec2, ViewportCommand as Cmd};
-    if !fastframe_titlebar::visible(ui.ctx()) {
+    if ui.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
         return;
     }
     let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));

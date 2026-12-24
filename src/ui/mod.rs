@@ -389,11 +389,9 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
             // egui fades a scrolled page's edge into the panel's plain
             // colour, which shows as a pale band over a cover's tint; the
-            // page casts a shadow under the header instead.
+            // page casts a shadow only under an in-page header.
             ui.spacing_mut().scroll.fade.strength = 0.0;
-            if cfg!(windows) {
-                ui.add_space(12.);
-            } else {
+            if !cfg!(windows) {
                 topbar::show(app, ui);
             }
             // One banner at a time: a song that will not play matters more
@@ -422,7 +420,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                         .inner_margin(Margin {
                             left: widgets::PAGE_PADDING as i8,
                             right: widgets::PAGE_PADDING as i8,
-                            top: 4,
+                            top: if cfg!(windows) { 16 } else { 4 },
                             bottom: 48,
                         })
                         .show(ui, |ui| {
@@ -453,12 +451,14 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             app.page_scroll = Some((page_key, scroll.state.clamped_offset().y));
             ui.ctx()
                 .data_mut(|data| data.insert_temp(scrolled_id, scroll.state.clamped_offset().y));
-            header_shadow(
-                ui,
-                scroll.inner_rect,
-                scroll.state.clamped_offset().y,
-                palette.dark,
-            );
+            if !cfg!(windows) {
+                header_shadow(
+                    ui,
+                    scroll.inner_rect,
+                    scroll.state.clamped_offset().y,
+                    palette.dark,
+                );
+            }
         });
 }
 
@@ -727,14 +727,20 @@ pub(super) fn window_controls_reservation(
     topbar_width: f32,
 ) -> WindowControlsReservation {
     // On Windows the navigation strip always owns the caption buttons.
-    let mut footprint = if cfg!(windows) && (queue || lyrics) {
-        fastframe_titlebar::Footprint::default()
-    } else {
-        fastframe_titlebar::footprint(ctx, theme::CUSTOM_TOP_BAR_HEIGHT)
-    };
-    if cfg!(windows) && footprint.right > 0. {
-        footprint.right = desktop::CAPTION_WIDTH;
+    if cfg!(windows) {
+        let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+        return WindowControlsReservation {
+            topbar_width: if queue || lyrics || fullscreen {
+                0.
+            } else {
+                desktop::CAPTION_WIDTH
+            },
+            topbar_top: 0.,
+            queue_top: 0.,
+            lyrics_top: 0.,
+        };
     }
+    let footprint = fastframe_titlebar::footprint(ctx, theme::CUSTOM_TOP_BAR_HEIGHT);
     controls_reservation(footprint, queue, lyrics, topbar_width)
 }
 

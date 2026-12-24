@@ -202,6 +202,11 @@ fn nav_button(
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    let left = ui.cursor().left();
+    show_at(app, ui, left);
+}
+
+pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
     let palette = app.palette;
     let locale = app.locale;
     let width = ui.available_width();
@@ -243,19 +248,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         vec2(width, content_height - top_padding),
         Layout::left_to_right(Align::Center),
         |ui| {
-            ui.add_space(if cfg!(windows) {
-                12.
-            } else {
-                super::widgets::PAGE_PADDING
-            });
             ui.spacing_mut().item_spacing.x = ITEM_SPACING;
             if cfg!(windows) {
-                let title_width = (width * 0.19).clamp(96., 280.);
-                song_title(
-                    app,
-                    ui,
-                    title_width.min((app.settings.sidebar_width - 10.).max(96.)),
-                );
+                // Keep the three navigation buttons together as the live
+                // divider moves. The collapsed rail centres the toggle on Home.
+                if app.settings.sidebar_visible {
+                    ui.add_space(23.);
+                    let sidebar = body_left - super::desktop::GUTTER - ui.max_rect().left();
+                    brand(ui, &palette, (sidebar - 24.).max(96.));
+                } else {
+                    ui.add_space((super::sidebar::RAIL_WIDTH - 28.) / 2.);
+                }
                 let tip = if app.settings.sidebar_visible {
                     gettext(locale, "Hide sidebar (Ctrl+B)")
                 } else {
@@ -264,7 +267,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 if nav_button(ui, &palette, Icon::PanelLeft, true, &tip).clicked() {
                     app.actions.push(Action::ToggleSidebar);
                 }
-            } else if !app.settings.sidebar_visible {
+            } else {
+                ui.add_space(super::widgets::PAGE_PADDING);
+            }
+            if !cfg!(windows) && !app.settings.sidebar_visible {
                 if nav_button(
                     ui,
                     &palette,
@@ -356,7 +362,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 badge_width(device_galley.as_ref(), DEVICE_BADGE_PADDING, labels)
                     + badge_width(update_galley.as_ref(), UPDATE_BADGE_PADDING, labels)
             };
-            let name_width = if cfg!(windows) && width >= 890. {
+            let search_room = (ui.available_width() - window_controls.topbar_width).max(0.);
+            let name_width = if cfg!(windows) && width >= 890. && search_room >= 440. {
                 app.user.as_ref().map_or(0., |u| {
                     let name = u.name();
                     if name.is_empty() {
@@ -393,7 +400,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     0.0
                 };
 
-            let search_room = (ui.available_width() - window_controls.topbar_width).max(0.0);
             // What sits before the field: the page padding, the navigation
             // buttons, and any window buttons. The panels beside the page
             // keep room for it (`least_width`).
@@ -509,36 +515,40 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
                 theme::focus_ring(ui, &response);
-                let response = response.on_hover_text(&name);
+                let response = if name_width > 0. {
+                    response
+                } else {
+                    response.on_hover_text(&name)
+                };
                 fastframe_ui::Menu::new()
                     .min_width(200.0)
                     .max_width(200.0)
                     .placement(fastframe_ui::PopoverPlacement::BottomEnd)
                     .show(&response, |menu| {
-                        let ui = menu.ui();
-                        ui.add_space(4.0);
-                        // The plan sits right under the name, as one block:
-                        // a row of its own each would put a control's height
-                        // between them (#1038).
-                        ui.horizontal(|ui| {
-                            ui.add_space(10.0);
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                theme::text(ui, &name, theme::semibold(14.0), palette.text);
-                                if let Some(product) =
-                                    app.user.as_ref().and_then(|user| user.product.clone())
-                                {
-                                    theme::text(
-                                        ui,
-                                        capitalize(&product),
-                                        theme::regular(12.0),
-                                        palette.secondary,
-                                    );
-                                }
+                        let product = app.user.as_ref().and_then(|user| user.product.as_deref());
+                        if !cfg!(windows) || product.is_some() {
+                            let ui = menu.ui();
+                            ui.add_space(4.);
+                            ui.horizontal(|ui| {
+                                ui.add_space(10.);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.;
+                                    if !cfg!(windows) {
+                                        theme::text(ui, &name, theme::semibold(14.), palette.text);
+                                    }
+                                    if let Some(product) = product {
+                                        theme::text(
+                                            ui,
+                                            capitalize(product),
+                                            theme::regular(12.),
+                                            palette.secondary,
+                                        );
+                                    }
+                                });
                             });
-                        });
+                            super::widgets::menu_separator(menu, &palette);
+                        }
                         let ui = menu;
-                        super::widgets::menu_separator(ui, &palette);
                         if super::widgets::menu_item(
                             ui,
                             &palette,
@@ -704,17 +714,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     );
 }
 
-fn song_title(app: &App, ui: &mut egui::Ui, width: f32) {
+fn brand(ui: &mut egui::Ui, palette: &Palette, width: f32) {
     let (_, rect) = ui.allocate_space(vec2(width, 28.));
     let y = rect.center().y;
     theme::logo(ui, pos2(rect.left() + 9., y), 18.);
     caption_text(
         ui,
-        app.caption(),
+        "Spotifast",
         rect.left() + 25.,
         rect.right(),
         y,
-        app.palette.text,
+        palette.text,
     );
 }
 

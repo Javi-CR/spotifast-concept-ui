@@ -563,14 +563,21 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     } else {
         0.0
     };
+    // With navigation following the divider, keep enough room to its
+    // right for the two arrows, compact search, account and caption.
+    let page_min = super::topbar::least_width(ui.ctx());
+    let remaining = if cfg!(windows) {
+        (page_min + beside).max(510.)
+    } else {
+        page_min + beside
+    };
     let fit = super::yielding_panel(
         ui,
         "sidebar",
         minimum_width(ui, app.locale)..=600.0,
         app.settings.sidebar_width,
         ui.available_width()
-            - super::topbar::least_width(ui.ctx())
-            - beside
+            - remaining
             - if cfg!(windows) {
                 2. * super::desktop::GUTTER
             } else {

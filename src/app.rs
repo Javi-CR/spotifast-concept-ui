@@ -14724,7 +14724,7 @@ impl App {
                 ctx.request_repaint();
             }
             Action::SetCustomTitlebar(custom) => {
-                if self.settings.custom_titlebar != custom {
+                if !cfg!(windows) && self.settings.custom_titlebar != custom {
                     self.settings.custom_titlebar = custom;
                     fastframe_titlebar::set_enabled(custom);
                     self.mark_settings_dirty();
@@ -15768,16 +15768,11 @@ impl App {
         }
     }
 
-    pub(crate) fn caption(&self) -> &str {
-        if self.window_title.is_empty() {
-            "Spotifast"
-        } else {
-            &self.window_title
-        }
-    }
-
-    /// Keeps the current track in the window and taskbar title (#94).
+    /// Windows keeps a stable app title, including in taskbar previews.
     fn sync_window_title(&mut self, ctx: &egui::Context) {
+        if cfg!(windows) {
+            return;
+        }
         let title = match self.now_playing().filter(|now| now.playing) {
             Some(now) if now.subtitle.is_empty() => format!("{} - Spotifast", now.title),
             Some(now) => format!("{} - {}", now.subtitle, now.title),
@@ -18347,6 +18342,13 @@ mod tests {
     fn choosing_the_custom_title_bar_recreates_only_the_main_window() {
         let mut app = headless_app();
         let ctx = egui::Context::default();
+        if cfg!(windows) {
+            let original = app.settings.custom_titlebar;
+            app.apply(Action::SetCustomTitlebar(!original), &ctx);
+            assert_eq!(app.settings.custom_titlebar, original);
+            assert!(!app.switch_intent);
+            return;
+        }
         app.apply(Action::SetCustomTitlebar(true), &ctx);
         assert!(app.settings.custom_titlebar);
         assert!(app.switch_intent, "the main window is replaced");

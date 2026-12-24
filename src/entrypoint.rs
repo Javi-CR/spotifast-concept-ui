@@ -509,7 +509,12 @@ pub(crate) fn run() -> eframe::Result<()> {
         settings.device_name = name;
     }
     fastframe_titlebar::init();
-    fastframe_titlebar::set_enabled(cfg!(windows) || settings.custom_titlebar);
+    // Windows has a single integrated header. Fastframe supplies its drag
+    // and resize gestures only. The legacy preference belongs to Linux.
+    #[cfg(windows)]
+    fastframe_titlebar::set_enabled(true);
+    #[cfg(not(windows))]
+    fastframe_titlebar::set_enabled(settings.custom_titlebar);
     // Colour emoji: the fonts are found off this thread. A demo capture
     // draws every picture in the frame that shows it.
     #[cfg(feature = "demo")]
@@ -832,7 +837,7 @@ fn main_geometry(app: &app::App) -> Geometry {
 }
 
 const fn main_window_decorated(custom_titlebar: bool) -> bool {
-    !custom_titlebar
+    !cfg!(windows) && !custom_titlebar
 }
 
 #[cfg(any(test, feature = "demo"))]
@@ -1160,7 +1165,7 @@ mod native_window_tests {
         let options = native_options(false, None, None, Geometry::default());
         assert_eq!(
             options.viewport.decorations,
-            Some(!fastframe_titlebar::enabled())
+            Some(!cfg!(windows) && !fastframe_titlebar::enabled())
         );
         assert_eq!(options.viewport.fullsize_content_view, Some(true));
         assert_eq!(options.viewport.titlebar_shown, Some(false));
@@ -1332,7 +1337,7 @@ mod native_window_tests {
     #[test]
     fn only_windows_removes_the_native_frame() {
         assert!(!main_window_decorated(true));
-        assert!(main_window_decorated(false));
+        assert_eq!(main_window_decorated(false), !cfg!(windows));
     }
 }
 
@@ -1346,41 +1351,17 @@ struct Backdrop {
 
 #[cfg(windows)]
 impl Backdrop {
-    // winit handles WM_NCCALCSIZE itself but retains WS_CAPTION. With
-    // extended glass DWM can still paint those buttons behind our header.
-    // Preserve the system menu, sizing frame and minimize/maximize flags.
-    fn hide_native_caption(window: raw_window_handle::Win32WindowHandle) {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-            SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_CAPTION,
-        };
-        let hwnd = window.hwnd.get() as windows_sys::Win32::Foundation::HWND;
-        // SAFETY: the current frame owns this live main window on the UI thread.
-        unsafe {
-            let style = GetWindowLongW(hwnd, GWL_STYLE);
-            if style & WS_CAPTION as i32 != 0 {
-                SetWindowLongW(hwnd, GWL_STYLE, style & !(WS_CAPTION as i32));
-                SetWindowPos(
-                    hwnd,
-                    std::ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-                );
-            }
-        }
-    }
-
     fn apply(self, window: raw_window_handle::Win32WindowHandle) -> bool {
         use spotifast::surfaces::Material;
         use windows_sys::Win32::Graphics::Dwm::{
             DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
             DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
-            DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+            DwmSetWindowAttribute,
         };
-        use windows_sys::Win32::UI::Controls::MARGINS;
+        use windows_sys::Win32::UI::Controls::{
+            SetWindowThemeAttribute, WTA_NONCLIENT, WTA_OPTIONS, WTNCA_NODRAWCAPTION,
+            WTNCA_NODRAWICON,
+        };
         let hwnd = window.hwnd.get() as windows_sys::Win32::Foundation::HWND;
         let set = |attribute: i32, value: i32| {
             // SAFETY: the current frame owns this HWND. Each attribute below
@@ -1394,24 +1375,36 @@ impl Backdrop {
                 ) >= 0
             }
         };
+        // Keep winit's overlapped style intact. It uses WM_NCCALCSIZE to
+        // constrain the maximized client rect to the current monitor's rcWork.
+        // Ask the theme engine to omit the caption without changing geometry.
+        let flags = WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON;
+        let options = WTA_OPTIONS {
+            dwFlags: flags,
+            dwMask: flags,
+        };
+        // SAFETY: the live HWND belongs to this thread and the options are
+        // borrowed synchronously. A theme failure leaves the frame intact.
+        unsafe {
+            SetWindowThemeAttribute(
+                hwnd,
+                WTA_NONCLIENT,
+                std::ptr::from_ref(&options).cast(),
+                std::mem::size_of::<WTA_OPTIONS>() as u32,
+            );
+        }
         set(DWMWA_USE_IMMERSIVE_DARK_MODE, i32::from(self.dark));
         let kind = match self.material {
             Material::Off => DWMSBT_NONE,
             Material::Mica => DWMSBT_MAINWINDOW,
             Material::Acrylic => DWMSBT_TRANSIENTWINDOW,
         };
+        // Both explicit Windows 11 materials cover the entire window.
+        // Extending the non-client frame over the transparent client would
+        // also expose DWM's caption buttons beneath our integrated header.
         let active = set(DWMWA_SYSTEMBACKDROP_TYPE, kind) && kind != DWMSBT_NONE;
-        let edge = if active { -1 } else { 0 };
-        let margins = MARGINS {
-            cxLeftWidth: edge,
-            cxRightWidth: edge,
-            cyTopHeight: edge,
-            cyBottomHeight: edge,
-        };
-        // SAFETY: DWM borrows the margins only for the duration of this call.
-        let extended = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) >= 0 };
         set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
-        active && extended
+        active
     }
 }
 
@@ -1646,16 +1639,13 @@ impl eframe::App for Shell {
                 material: self.app.settings.surfaces.material,
                 dark: self.app.palette.dark,
             };
-            if let Ok(handle) = frame.window_handle()
+            if self.backdrop != Some(next)
+                && let Ok(handle) = frame.window_handle()
                 && let RawWindowHandle::Win32(window) = handle.as_raw()
             {
-                // winit can restore its original style on window state changes.
-                Backdrop::hide_native_caption(window);
-                if self.backdrop != Some(next) {
-                    let available = next.apply(window);
-                    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("system-backdrop"), available));
-                    self.backdrop = Some(next);
-                }
+                let available = next.apply(window);
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique("system-backdrop"), available));
+                self.backdrop = Some(next);
             }
         }
         self.stalls = stalls;
