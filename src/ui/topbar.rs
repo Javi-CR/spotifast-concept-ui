@@ -19,12 +19,12 @@ const ICON_BUTTON_ICON: f32 = if cfg!(windows) { 17. } else { 19. };
 const ICON_BUTTON_SIZE: f32 = ICON_BUTTON_ICON + 12.0;
 const SPINNER_SIZE: f32 = 15.0;
 /// A badge is as tall as its text plus this, and as wide as its text plus
-/// the padding its own label needs.
+/// the icon and matching padding at both ends.
 const BADGE_PADDING_Y: f32 = 12.0;
-// Equal insets around the device icon and label.
-const DEVICE_BADGE_PADDING: f32 = 12. + 13. + 7. + 12.;
-/// Updates use a tighter inset than the device badge.
-const UPDATE_BADGE_PADDING: f32 = 32.0;
+const BADGE_INSET: f32 = if cfg!(windows) { 12. } else { 8. };
+const BADGE_ICON_CENTER: f32 = BADGE_INSET + 6.5;
+const BADGE_TEXT_LEFT: f32 = BADGE_INSET + if cfg!(windows) { 20. } else { 16. };
+const BADGE_PADDING_X: f32 = BADGE_TEXT_LEFT + BADGE_INSET;
 /// The width the search field aims for, the most it ever takes, and the
 /// least it shrinks to before the badges give up their labels instead.
 const SEARCH_IDEAL: f32 = 200.0;
@@ -65,6 +65,22 @@ pub fn least_width(ctx: &egui::Context) -> f32 {
     least_width_after(lead)
 }
 
+/// The account menu's width inside its hairline edge.
+const ACCOUNT_MENU_WIDTH: f32 = 200.0;
+
+/// Where the account menu's left edge goes so that it ends at the avatar's
+/// right edge: `avatar` with its left moved there, on a whole pixel.
+/// Lined up by its end, the menu was placed from the width it measured on
+/// the last frame, and at a zoom such as 90% that width depends on where
+/// the menu sits on the pixel grid, so each repaint moved it a pixel and
+/// back. From its start, its place no longer depends on its width.
+fn account_menu_anchor(avatar: egui::Rect, pixels_per_point: f32) -> egui::Rect {
+    // The hairline edge takes a point on each side.
+    let left = avatar.right() - ACCOUNT_MENU_WIDTH - 2.0;
+    let left = (left * pixels_per_point).round() / pixels_per_point;
+    egui::Rect::from_min_max(egui::pos2(left, avatar.top()), avatar.max)
+}
+
 fn least_width_after(lead: f32) -> f32 {
     lead + SEARCH_MIN
         + RIGHT_CONTROLS_WIDTH
@@ -94,17 +110,59 @@ fn topbar_fit(room: f32, controls: f32, labelled: f32, icons: f32) -> TopbarFit 
     let labels = room - controls - labelled >= SEARCH_FLOOR;
     let badges = if labels { labelled } else { icons };
     TopbarFit {
-        search: (room - controls - badges).clamp(SEARCH_MIN, ideal),
+        // Never wider than what is left: on the narrowest page not even
+        // SEARCH_MIN fits.
+        search: (room - controls - badges).clamp(0.0, ideal),
         labels,
     }
 }
 
+/// Order in which controls give way on narrow monitors. The secondary
+/// shortcut is the mini player on Windows and Listening activity elsewhere.
+const YIELDING: [Yielding; 7] = [
+    Yielding::Settings,
+    Yielding::Visualizer,
+    Yielding::Secondary,
+    Yielding::Spinner,
+    Yielding::Device,
+    Yielding::Update,
+    Yielding::Offline,
+];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Yielding {
+    Settings,
+    Visualizer,
+    Secondary,
+    Spinner,
+    Device,
+    Update,
+    Offline,
+}
+
+/// How many of the `YIELDING` controls to leave out so the rest fits beside
+/// the narrowest search field. `needed` is the room everything asks for with
+/// that field, and `widths` what each control gives back, 0 when it is away.
+fn controls_to_drop(room: f32, mut needed: f32, widths: [f32; YIELDING.len()]) -> usize {
+    if needed <= room {
+        return 0;
+    }
+    // With this little room, keep the field and the first control apart.
+    needed += ITEM_SPACING;
+    let mut dropped = 0;
+    while needed > room && dropped < widths.len() {
+        needed -= widths[dropped];
+        dropped += 1;
+    }
+    dropped
+}
+
 /// What a badge asks of the bar, including the spacing before it.
-fn badge_width(galley: Option<&Arc<Galley>>, padding: f32, labels: bool) -> f32 {
+fn badge_width(galley: Option<&Arc<Galley>>, labels: bool) -> f32 {
     galley.map_or(0.0, |galley| {
         ITEM_SPACING
             + if labels {
-                galley.size().x + padding
+                galley.size().x + BADGE_PADDING_X
             } else {
                 galley.size().y + BADGE_PADDING_Y
             }
@@ -118,12 +176,11 @@ fn badge(
     palette: &Palette,
     icon: Icon,
     galley: Arc<Galley>,
-    padding: f32,
     labels: bool,
 ) -> egui::Response {
     let height = galley.size().y + BADGE_PADDING_Y;
     let size = if labels {
-        vec2(galley.size().x + padding, height)
+        vec2(galley.size().x + BADGE_PADDING_X, height)
     } else {
         Vec2::splat(height)
     };
@@ -138,9 +195,8 @@ fn badge(
         CornerRadius::same(14),
         palette.accent.gamma_multiply(0.16),
     );
-    let inset = (padding - 20.) / 2.;
     let icon_center = if labels {
-        pos2(rect.left() + inset + 6.5, rect.center().y)
+        pos2(rect.left() + BADGE_ICON_CENTER, rect.center().y)
     } else {
         rect.center()
     };
@@ -150,7 +206,10 @@ fn badge(
     );
     if labels {
         ui.painter().galley(
-            pos2(rect.left() + inset + 20., rect.center().y - galley.size().y / 2.),
+            pos2(
+                rect.left() + BADGE_TEXT_LEFT,
+                rect.center().y - galley.size().y / 2.0,
+            ),
             galley,
             palette.accent,
         );
@@ -364,9 +423,12 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
             // then draws.
             let activity = app.background_activity();
             let busy = activity.is_some();
-            let badges = |labels: bool| {
-                badge_width(device_galley.as_ref(), DEVICE_BADGE_PADDING, labels)
-                    + badge_width(update_galley.as_ref(), UPDATE_BADGE_PADDING, labels)
+            let device_width = |labels: bool| badge_width(device_galley.as_ref(), labels);
+            let update_width = |labels: bool| badge_width(update_galley.as_ref(), labels);
+            let offline_width = if app.network_reachable {
+                0.0
+            } else {
+                ICON_BUTTON_SIZE + 4.0
             };
             // Keep the shortcuts attached to search as the sidebar moves.
             let shortcut_gap = 6.;
@@ -377,9 +439,9 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
             } else {
                 0.
             };
-            let search_room =
-                (ui.available_width() - window_controls.topbar_width - left - right).max(0.);
-            let name_width = if cfg!(windows) && width >= 890. && search_room >= 440. {
+            let search_room = (ui.available_width() - window_controls.topbar_width).max(0.);
+            let name_width = if cfg!(windows) && width >= 890. && search_room - left - right >= 440.
+            {
                 app.user.as_ref().map_or(0., |u| {
                     let name = u.name();
                     if name.is_empty() {
@@ -403,11 +465,9 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                 RIGHT_CONTROLS_WIDTH - ICON_BUTTON_SIZE - ITEM_SPACING
             };
             let controls = right_group
-                + if !app.network_reachable {
-                    ICON_BUTTON_SIZE + 4.0
-                } else {
-                    0.0
-                }
+                + left
+                + right
+                + offline_width
                 + if busy {
                     SPINNER_SIZE + ITEM_SPACING
                 } else {
@@ -419,20 +479,56 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
             // keep room for it (`least_width`).
             let lead = width - ui.available_width() + window_controls.topbar_width;
             ui.ctx().data_mut(|data| data.insert_temp(lead_id(), lead));
-            let mut fit = topbar_fit(search_room, controls, badges(true), badges(false));
+            let button = ICON_BUTTON_SIZE + ITEM_SPACING;
+            let widths = YIELDING.map(|control| match control {
+                Yielding::Settings if cfg!(windows) => 0.,
+                Yielding::Secondary if cfg!(windows) => left,
+                Yielding::Settings | Yielding::Secondary => button,
+                Yielding::Visualizer if cfg!(windows) => right,
+                Yielding::Visualizer if app.visualizers_available() => button,
+                Yielding::Spinner if busy => SPINNER_SIZE + ITEM_SPACING,
+                Yielding::Visualizer | Yielding::Spinner => 0.0,
+                Yielding::Device => device_width(false),
+                Yielding::Update => update_width(false),
+                Yielding::Offline => offline_width,
+            });
+            let icons = device_width(false) + update_width(false);
+            let dropped = controls_to_drop(search_room, controls + icons + SEARCH_MIN, widths);
+            let shows = |control: Yielding| !YIELDING[..dropped].contains(&control);
+            let mut fit = if dropped == 0 {
+                topbar_fit(
+                    search_room,
+                    controls,
+                    device_width(true) + update_width(true),
+                    icons,
+                )
+            } else {
+                let freed: f32 = widths[..dropped].iter().sum();
+                TopbarFit {
+                    search: (search_room - ITEM_SPACING - (controls + icons - freed)).max(0.0),
+                    labels: false,
+                }
+            };
             if cfg!(windows) {
-                // Centre on the window until either group needs the space.
-                fit.labels = search_room - controls - badges(true) >= SEARCH_IDEAL;
-                let room = search_room - controls - badges(fit.labels);
-                let max_search = if device_galley.is_some() { 476. } else { 510. };
-                fit.search = room.clamp(SEARCH_MIN, max_search);
-                let start = ui.ctx().content_rect().center().x - fit.search / 2. - left;
-                ui.add_space((start - ui.cursor().left()).clamp(0., (room - fit.search).max(0.)));
-                mini_shortcut(app, ui);
-                ui.add_space(shortcut_gap);
+                let left = if shows(Yielding::Secondary) { left } else { 0. };
+                if dropped == 0 {
+                    let labels = device_width(true) + update_width(true);
+                    fit.labels = search_room - controls - labels >= SEARCH_IDEAL;
+                    let room = search_room - controls - if fit.labels { labels } else { icons };
+                    let max_search = if device_galley.is_some() { 476. } else { 510. };
+                    fit.search = room.clamp(0., max_search);
+                    let start = ui.ctx().content_rect().center().x - fit.search / 2. - left;
+                    ui.add_space(
+                        (start - ui.cursor().left()).clamp(0., (room - fit.search).max(0.)),
+                    );
+                }
+                if left > 0. {
+                    mini_shortcut(app, ui);
+                    ui.add_space(shortcut_gap);
+                }
             }
             search(app, ui, fit.search);
-            if right > 0. {
+            if right > 0. && shows(Yielding::Visualizer) {
                 ui.add_space(shortcut_gap);
                 milkdrop_shortcut(app, ui);
             }
@@ -541,11 +637,12 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                 } else {
                     response.on_hover_text(&name)
                 };
+                let anchor = account_menu_anchor(response.rect, ui.ctx().pixels_per_point());
                 fastframe_ui::Menu::new()
-                    .min_width(200.0)
-                    .max_width(200.0)
-                    .placement(fastframe_ui::PopoverPlacement::BottomEnd)
-                    .show(&response, |menu| {
+                    .min_width(ACCOUNT_MENU_WIDTH)
+                    .max_width(ACCOUNT_MENU_WIDTH)
+                    .placement(fastframe_ui::PopoverPlacement::BottomStart)
+                    .show_beside(&response, anchor, |menu| {
                         let product = app.user.as_ref().and_then(|user| user.product.as_deref());
                         if !cfg!(windows) || product.is_some() {
                             let ui = menu.ui();
@@ -597,7 +694,7 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                             app.actions.push(Action::SignOut);
                         }
                     });
-                if !app.network_reachable {
+                if !app.network_reachable && shows(Yielding::Offline) {
                     ui.add_space(4.0);
                     let (rect, response) =
                         ui.allocate_exact_size(Vec2::splat(ICON_BUTTON_SIZE), Sense::hover());
@@ -629,6 +726,7 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                 }
                 ui.add_space(if cfg!(windows) { 8. } else { 4. });
                 if !cfg!(windows)
+                    && shows(Yielding::Settings)
                     && theme::icon_button(
                         ui,
                         Icon::Settings,
@@ -641,16 +739,31 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                 {
                     app.actions.push(Action::Open(Page::Settings));
                 }
-                if !cfg!(windows) {
-                    if app.visualizers_available() {
-                        milkdrop_shortcut(app, ui);
-                    }
-                    mini_shortcut(app, ui);
+                if !cfg!(windows) && app.visualizers_available() && shows(Yielding::Visualizer) {
+                    milkdrop_shortcut(app, ui);
+                }
+                if !cfg!(windows)
+                    && shows(Yielding::Secondary)
+                    && theme::icon_button(
+                        ui,
+                        Icon::Users,
+                        ICON_BUTTON_ICON,
+                        if app.show_friends_panel {
+                            palette.accent
+                        } else {
+                            palette.secondary
+                        },
+                        palette.text,
+                        &gettext(locale, "Listening activity"),
+                    )
+                    .clicked()
+                {
+                    app.actions.push(Action::ToggleFriendsPanel);
                 }
                 // A quiet spinner once the app has been at something in the
                 // background for a while, long enough that fast requests
                 // never flash it.
-                if let Some(activity) = activity {
+                if let Some(activity) = activity.filter(|_| shows(Yielding::Spinner)) {
                     let hint = match activity {
                         BackgroundActivity::Library => gettext(locale, "Updating your library…"),
                         BackgroundActivity::Updates => gettext(locale, "Checking for updates…"),
@@ -660,16 +773,9 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                         .on_hover_text(hint.as_ref());
                 }
                 // Where playback is.
-                if let Some(galley) = device_galley {
+                if let Some(galley) = device_galley.filter(|_| shows(Yielding::Device)) {
                     let device = galley.text().to_owned();
-                    let response = badge(
-                        ui,
-                        &palette,
-                        device_icon,
-                        galley,
-                        DEVICE_BADGE_PADDING,
-                        fit.labels,
-                    );
+                    let response = badge(ui, &palette, device_icon, galley, fit.labels);
                     // Without its label the badge still has to say where
                     // playback went.
                     let response = if fit.labels {
@@ -684,20 +790,14 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                 // A newer release. Most people never visit a releases page,
                 // so the app says so, quietly, until they do.
                 if let (Some(galley), Some(update)) = (update_galley, update)
-                    && badge(
-                        ui,
-                        &palette,
-                        Icon::Info,
-                        galley,
-                        UPDATE_BADGE_PADDING,
-                        fit.labels,
-                    )
-                    .on_hover_text(
-                        // Translators: {version} is a version number such as 1.2.0.
-                        gettext(locale, "Version {version} is available.")
-                            .replace("{version}", &update.version),
-                    )
-                    .clicked()
+                    && shows(Yielding::Update)
+                    && badge(ui, &palette, Icon::Info, galley, fit.labels)
+                        .on_hover_text(
+                            // Translators: {version} is a version number such as 1.2.0.
+                            gettext(locale, "Version {version} is available.")
+                                .replace("{version}", &update.version),
+                        )
+                        .clicked()
                 {
                     app.actions.push(Action::ShowUpdate);
                 }
@@ -846,7 +946,7 @@ mod topbar_fit_tests {
 
     // What the badges measure on a bar showing "Playing on MacBook de Luis"
     // and "Update to 0.7.1", each including the spacing before it.
-    const DEVICE: f32 = ITEM_SPACING + 176.0;
+    const DEVICE: f32 = ITEM_SPACING + 180.0;
     const UPDATE: f32 = ITEM_SPACING + 152.0;
     // Collapsed, a badge is a square chip as tall as its text.
     const CHIP: f32 = ITEM_SPACING + 15.0 + BADGE_PADDING_Y;
@@ -921,6 +1021,30 @@ mod topbar_fit_tests {
         assert!(controls + CHIP * 2.0 + fit.search <= room);
     }
 
+    /// Below the least width, controls make way one at a time, only as many
+    /// as it takes, and never while everything fits.
+    #[test]
+    fn a_bar_below_its_least_width_leaves_out_what_does_not_fit() {
+        let button = ICON_BUTTON_SIZE + ITEM_SPACING;
+        let spinner = SPINNER_SIZE + ITEM_SPACING;
+        let widths = [button, button, button, spinner, CHIP, CHIP, 0.0];
+        let all: f32 = widths.iter().sum();
+        let needed = least_width_after(0.0);
+        assert_eq!(controls_to_drop(needed, needed, widths), 0);
+        assert_eq!(controls_to_drop(needed - 1.0, needed, widths), 1);
+        assert_eq!(controls_to_drop(needed - 40.0, needed, widths), 2);
+        // A control that is away gives nothing back.
+        let no_visualizer = [button, 0.0, button, spinner, CHIP, CHIP, 0.0];
+        assert_eq!(controls_to_drop(needed - 40.0, needed, no_visualizer), 3);
+        // The offline sign stays while leaving out the rest is enough.
+        assert_eq!(
+            controls_to_drop(needed - all + ITEM_SPACING, needed, widths),
+            6
+        );
+        assert_eq!(controls_to_drop(needed - all, needed, widths), 7);
+        assert_eq!(controls_to_drop(0.0, needed, widths), 7);
+    }
+
     #[test]
     fn the_field_stays_readable_however_tight_the_bar_gets() {
         let mut room = NARROWEST_BAR;
@@ -930,5 +1054,31 @@ mod topbar_fit_tests {
             assert!(fit.search <= SEARCH_MAX);
             room += 1.0;
         }
+    }
+
+    #[test]
+    fn badge_leaves_matching_end_padding() {
+        let ctx = egui::Context::default();
+        let palette = Palette::dark();
+        let mut rect = egui::Rect::NOTHING;
+        let mut text_width = 0.0;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let galley = ui.painter().layout_no_wrap(
+                "Playing on ZenbookS16".into(),
+                theme::medium(12.5),
+                palette.accent,
+            );
+            text_width = galley.size().x;
+            assert_eq!(
+                badge_width(Some(&galley), true),
+                ITEM_SPACING + text_width + BADGE_PADDING_X
+            );
+            rect = badge(ui, &palette, Icon::Laptop, galley, true).rect;
+        });
+        output.textures_delta.clear();
+        let right_padding = rect.width() - (BADGE_TEXT_LEFT + text_width);
+        let left_icon_box_padding = BADGE_ICON_CENTER - 13.0 / 2.0;
+        assert_eq!(right_padding, BADGE_INSET);
+        assert!((right_padding - left_icon_box_padding).abs() <= 0.5);
     }
 }

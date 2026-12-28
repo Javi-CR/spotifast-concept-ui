@@ -1361,6 +1361,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     theme_buttons_width,
                     |ui| {
                         ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                            let gap = 6.0;
+                            ui.spacing_mut().item_spacing.y = gap;
                             let selected = app
                                 .settings
                                 .custom_theme
@@ -1413,7 +1415,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             // The guide to writing a theme sits beside the folder
                             // it goes in, and above it when both do not fit.
                             let (guide, folder) = (&theme_guide, &themes_folder);
-                            let gap = 6.0;
                             let mut buttons = |ui: &mut egui::Ui| {
                                 if theme::soft_button(ui, &palette, Some(Icon::Globe), guide, false)
                                     .clicked()
@@ -1441,7 +1442,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                     buttons(ui);
                                 });
                             } else {
-                                ui.spacing_mut().item_spacing.y = gap;
                                 buttons(ui);
                             }
                         });
