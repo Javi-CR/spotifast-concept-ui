@@ -111,7 +111,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     update::show(app, ctx);
     widgets::drag_ghost(ctx, &app.palette, app.locale);
     toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
-    caption_buttons(ui, &app.palette, app.locale);
+    let caption_palette = if cfg!(windows) {
+        app.settings.surfaces.chrome(app.palette)
+    } else {
+        app.palette
+    };
+    caption_buttons(ui, &caption_palette, app.locale);
     fastframe_titlebar::resize(ui);
 }
 

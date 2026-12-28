@@ -846,12 +846,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         )
         .when(cfg!(target_os = "macos")),
-        // The macOS menu bar already draws its icon black or white to match.
+        // Windows customises the header logo in Appearance instead.
         RowText::new(
             gettext(locale, "Tray icon"),
             gettext(locale, "White or black can match your panel or taskbar."),
         )
-        .when(!cfg!(target_os = "macos")),
+        .when(!cfg!(any(windows, target_os = "macos"))),
         RowText::new(start_with_computer.clone(), start_detail).when(start_available),
     ];
     for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12] {

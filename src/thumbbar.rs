@@ -9,7 +9,7 @@
 //! preview. Closing to the tray takes the taskbar button with it, and the
 //! window that comes back gets a new toolbar.
 //!
-//! The three transport buttons keep fixed identifiers for the window's life.
+//! The favourite and transport buttons keep fixed identifiers for the window's life.
 //! State changes update that set; recreating the window or taskbar installs it
 //! again. The native object belongs to the window shell, on its owning thread.
 //!
@@ -27,16 +27,18 @@ mod win;
 pub use win::ThumbBar;
 
 /// The button identifiers, as Windows reports them back in `WM_COMMAND`.
+pub const ID_HEART: u32 = 1;
 pub const ID_PREVIOUS: u32 = 2;
 pub const ID_PLAY: u32 = 3;
 pub const ID_NEXT: u32 = 4;
 
 /// How many buttons the toolbar has, fixed for the window's life.
-pub const COUNT: usize = 3;
+pub const COUNT: usize = 4;
 
 /// What a press asks the application to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThumbCommand {
+    ToggleSaved,
     Previous,
     PlayPause,
     Next,
@@ -44,13 +46,17 @@ pub enum ThumbCommand {
 
 impl ThumbCommand {
     pub fn action(self, state: &ThumbState) -> Option<crate::model::Action> {
-        if !state.has_track || !state.can_control {
+        use crate::model::Action;
+        if !state.has_track {
             return None;
         }
         Some(match self {
-            Self::Previous => crate::model::Action::Previous,
-            Self::PlayPause => crate::model::Action::TogglePlay,
-            Self::Next => crate::model::Action::Next,
+            // Saving is a library operation, independent of device transport.
+            Self::ToggleSaved => Action::ToggleSaved(state.song_uri.clone()?),
+            _ if !state.can_control => return None,
+            Self::Previous => Action::Previous,
+            Self::PlayPause => Action::TogglePlay,
+            Self::Next => Action::Next,
         })
     }
 }
@@ -58,6 +64,8 @@ impl ThumbCommand {
 /// Which glyph a button wears.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
+    Heart,
+    HeartFilled,
     Previous,
     Play,
     Pause,
@@ -65,8 +73,12 @@ pub enum Icon {
 }
 
 /// The playing state the toolbar draws.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThumbState {
+    /// Only Spotify songs can be saved to Liked Songs.
+    pub song_uri: Option<String>,
+    pub saved: bool,
+    pub locale: crate::i18n::Locale,
     /// Whether anything is playing or paused at all.
     pub has_track: bool,
     pub playing: bool,
@@ -85,13 +97,19 @@ pub struct Button {
     pub enabled: bool,
 }
 
-/// The three transport buttons for a state.
+/// The favourite and transport buttons for a state.
 ///
-/// Always three, always in this order, always these identifiers. Windows took
+/// Always four, always in this order, always these identifiers. Windows took
 /// them at the window's first frame and will not take a different set.
 pub fn buttons(state: &ThumbState) -> [Button; COUNT] {
     let transport = state.has_track && state.can_control;
     [
+        Button {
+            id: ID_HEART,
+            icon: if state.saved { Icon::HeartFilled } else { Icon::Heart },
+            tip: if state.saved { "Remove from Liked Songs" } else { "Save to Liked Songs" },
+            enabled: state.has_track && state.song_uri.is_some(),
+        },
         Button {
             id: ID_PREVIOUS,
             icon: Icon::Previous,
@@ -120,6 +138,7 @@ pub fn buttons(state: &ThumbState) -> [Button; COUNT] {
 /// What a pressed identifier asks for, ignoring anything unrecognised.
 pub fn command_for(id: u32) -> Option<ThumbCommand> {
     Some(match id {
+        ID_HEART => ThumbCommand::ToggleSaved,
         ID_PREVIOUS => ThumbCommand::Previous,
         ID_PLAY => ThumbCommand::PlayPause,
         ID_NEXT => ThumbCommand::Next,
@@ -149,6 +168,28 @@ pub fn draw(icon: Icon, size: u32, dark: bool) -> Option<tiny_skia::Pixmap> {
     let unit = |value: f32| value * size as f32;
 
     match icon {
+        Icon::Heart | Icon::HeartFilled => {
+            let mut heart = tiny_skia::PathBuilder::new();
+            heart.move_to(0.50, 0.87);
+            heart.cubic_to(0.40, 0.78, 0.10, 0.57, 0.10, 0.35);
+            heart.cubic_to(0.10, 0.13, 0.35, 0.05, 0.50, 0.24);
+            heart.cubic_to(0.65, 0.05, 0.90, 0.13, 0.90, 0.35);
+            heart.cubic_to(0.90, 0.57, 0.60, 0.78, 0.50, 0.87);
+            heart.close();
+            let path = heart.finish()?;
+            if icon == Icon::HeartFilled {
+                let green = if dark { [30, 215, 96] } else { [9, 126, 55] };
+                paint.set_color_rgba8(green[0], green[1], green[2], 255);
+                pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, scale, None);
+            } else {
+                let stroke = tiny_skia::Stroke {
+                    width: 0.085,
+                    line_join: tiny_skia::LineJoin::Round,
+                    ..Default::default()
+                };
+                pixmap.stroke_path(&path, &paint, &stroke, scale, None);
+            }
+        }
         Icon::Play => {
             let path = triangle(0.30, 0.16, 0.84, 0.68, false)?;
             pixmap.fill_path(&path, &paint, tiny_skia::FillRule::Winding, scale, None);
@@ -198,7 +239,7 @@ mod tests {
     fn nothing_playing_leaves_every_button_dead() {
         let buttons = buttons(&ThumbState::default());
         assert!(buttons.iter().all(|button| !button.enabled));
-        // Still three of them: Windows will not accept a shorter set later.
+        // Still four of them: Windows will not accept a shorter set later.
         assert_eq!(buttons.len(), COUNT);
     }
 
@@ -211,12 +252,29 @@ mod tests {
         };
         let playing = ThumbState {
             playing: true,
-            ..paused
+            ..paused.clone()
         };
-        assert_eq!(buttons(&paused)[1].icon, Icon::Play);
-        assert_eq!(buttons(&paused)[1].tip, "Play");
-        assert_eq!(buttons(&playing)[1].icon, Icon::Pause);
-        assert_eq!(buttons(&playing)[1].tip, "Pause");
+        assert_eq!(buttons(&paused)[2].icon, Icon::Play);
+        assert_eq!(buttons(&paused)[2].tip, "Play");
+        assert_eq!(buttons(&playing)[2].icon, Icon::Pause);
+        assert_eq!(buttons(&playing)[2].tip, "Pause");
+    }
+
+    #[test]
+    fn favourites_work_without_transport_but_require_a_song() {
+        let mut state = ThumbState {
+            has_track: true,
+            ..Default::default()
+        };
+        let heart = command_for(ID_HEART).unwrap();
+        assert!(heart.action(&state).is_none());
+        state.song_uri = Some("spotify:track:a".into());
+        assert!(buttons(&state)[0].enabled);
+        assert_eq!(buttons(&state)[0].icon, Icon::Heart);
+        assert!(matches!(heart.action(&state),
+            Some(crate::model::Action::ToggleSaved(uri)) if uri == "spotify:track:a"));
+        state.saved = true;
+        assert_eq!(buttons(&state)[0].icon, Icon::HeartFilled);
     }
 
     #[test]
@@ -276,7 +334,7 @@ mod tests {
                 command
                     .action(&ThumbState {
                         can_control: false,
-                        ..state
+                        ..state.clone()
                     })
                     .is_none()
             );
@@ -288,7 +346,7 @@ mod tests {
     /// the desktop's scaling. Every icon has to survive the small end.
     #[test]
     fn every_icon_draws_something_at_every_size() {
-        let icons = [Icon::Previous, Icon::Play, Icon::Pause, Icon::Next];
+        let icons = [Icon::Heart, Icon::HeartFilled, Icon::Previous, Icon::Play, Icon::Pause, Icon::Next];
         for icon in icons {
             for size in [16, 20, 24, 32] {
                 let pixmap = draw(icon, size, true).expect("an icon");

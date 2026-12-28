@@ -1018,6 +1018,12 @@ pub(super) fn build(
         .with_resizable(true)
         .with_min_inner_size(LogicalSize::new(MIN_SIZE[0], MIN_SIZE[1]))
         .with_inner_size(LogicalSize::new(args.size[0], args.size[1]));
+    #[cfg(windows)]
+    {
+        use winit::platform::windows::WindowAttributesExtWindows;
+        let icon = crate::util::taskbar_icon();
+        attributes = attributes.with_window_icon(icon.clone()).with_taskbar_icon(icon);
+    }
     if let Some(pos) = args.pos {
         attributes = attributes.with_position(LogicalPosition::new(pos[0], pos[1]));
     }

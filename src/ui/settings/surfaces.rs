@@ -5,7 +5,7 @@ use crate::i18n::{Locale, gettext, pgettext};
 use crate::model::Action;
 use crate::settings::ThemeChoice;
 use crate::surfaces::{Colors, Material, PRESETS, Surfaces};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Icon, Palette};
 use egui::{Color32, Sense, Ui, vec2};
 
 #[derive(Clone, Copy, Debug, Hash)]
@@ -22,6 +22,7 @@ enum Control {
     BodyColor,
     BodyAlpha,
     BodyStrength,
+    HeaderLogo,
     Cards,
     Foreground,
     TextColor,
@@ -96,7 +97,173 @@ fn combinations(ui: &mut Ui, p: &Palette, locale: Locale, s: &mut Surfaces) {
     });
 }
 
-fn text_colors(ui: &mut Ui, p: &Palette, s: &mut Surfaces) {
+fn hex(rgb: [u8; 3]) -> String {
+    format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])
+}
+
+// Use display RGB here so the picked colour matches the painted gradients.
+fn spectrum_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
+    egui::ecolor::rgb_from_hsv((h, s, v)).map(|c| (c * 255.).round() as u8)
+}
+
+fn colour_spectrum(ui: &mut Ui, rgb: &mut [u8; 3]) {
+    let id = ui.make_persistent_id("spectrum");
+    // Preserve the chosen hue through greys and avoid rounding during a drag.
+    let (mut h, mut s, mut v) = ui
+        .data(|d| d.get_temp::<(f32, f32, f32)>(id))
+        .filter(|&(h, s, v)| spectrum_rgb(h, s, v) == *rgb)
+        .unwrap_or_else(|| egui::ecolor::hsv_from_rgb(rgb.map(|c| f32::from(c) / 255.)));
+
+    let width = ui.available_width();
+    let (field, shade) = ui.allocate_exact_size(vec2(width, 128.), Sense::click_and_drag());
+    let (strip, hue) = ui.allocate_exact_size(vec2(width, 18.), Sense::click_and_drag());
+    if let Some(pos) = shade.interact_pointer_pos() {
+        s = ((pos.x - field.left()) / width).clamp(0., 1.);
+        v = ((field.bottom() - pos.y) / field.height()).clamp(0., 1.);
+    }
+    if let Some(pos) = hue.interact_pointer_pos() {
+        h = ((pos.x - strip.left()) / width).clamp(0., 1.);
+        // A hue selection must also be visible when starting from black or white.
+        if s == 0. || v == 0. {
+            s = 1.;
+            v = 1.;
+        }
+    }
+    *rgb = spectrum_rgb(h, s, v);
+    ui.data_mut(|d| d.insert_temp(id, (h, s, v)));
+
+    let pure = |h| {
+        let [r, g, b] = spectrum_rgb(h, 1., 1.);
+        Color32::from_rgb(r, g, b)
+    };
+    let mut mesh = egui::Mesh::default();
+    let mut gradient = |rect: egui::Rect, left, right| {
+        let base = mesh.vertices.len() as u32;
+        mesh.colored_vertex(rect.left_top(), left);
+        mesh.colored_vertex(rect.right_top(), right);
+        mesh.colored_vertex(rect.right_bottom(), right);
+        mesh.colored_vertex(rect.left_bottom(), left);
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    };
+    gradient(field, Color32::WHITE, pure(h));
+    for i in 0..6 {
+        let a = i as f32 / 6.;
+        let b = (i + 1) as f32 / 6.;
+        let start = strip.left_top() + vec2(a * width, 0.);
+        let end = strip.left_bottom() + vec2(b * width, 0.);
+        gradient(egui::Rect::from_min_max(start, end), pure(a), pure(b));
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
+    crate::ui::widgets::paint_vertical_gradient(ui, field, Color32::TRANSPARENT, Color32::BLACK);
+    for pos in [
+        field.left_bottom() + vec2(s * width, -v * field.height()),
+        strip.left_center() + vec2(h * width, 0.),
+    ] {
+        ui.painter().circle_stroke(pos, 5., (3., Color32::BLACK));
+        ui.painter().circle_stroke(pos, 5., (1.8, Color32::WHITE));
+    }
+}
+
+fn colour_picker(ui: &mut Ui, p: &Palette, locale: Locale, rgb: &mut [u8; 3]) {
+    let (rect, button) = ui.allocate_exact_size(vec2(56., 30.), Sense::click());
+    ui.painter().rect_filled(
+        rect,
+        9.,
+        if button.hovered() {
+            p.surface_hover
+        } else {
+            p.surface
+        },
+    );
+    let sample = rect.left_center() + vec2(15., 0.);
+    ui.painter()
+        .circle_filled(sample, 10., Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+    ui.painter().circle_stroke(sample, 10., (1., p.outline));
+    theme::paint_icon(
+        ui,
+        Icon::Pencil,
+        egui::Rect::from_center_size(rect.right_center() - vec2(15., 0.), vec2(18., 18.)),
+        15.,
+        p.text,
+    );
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hex(*rgb)));
+    theme::focus_ring(ui, &button);
+    let button = button.on_hover_text(hex(*rgb));
+    egui::Popup::menu(&button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            let neutral = if p.dark {
+                Palette::dark()
+            } else {
+                Palette::light()
+            };
+            theme::apply_local(ui, &neutral);
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(232.);
+                ui.spacing_mut().item_spacing.y = 8.;
+                ui.horizontal(|ui| {
+                    let (preview, _) = ui.allocate_exact_size(vec2(60., 30.), Sense::hover());
+                    ui.painter().rect_filled(
+                        preview,
+                        7.,
+                        Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+                    );
+                    let id = ui.make_persistent_id("hex");
+                    let mut value = ui
+                        .data(|d| d.get_temp::<String>(id))
+                        .unwrap_or_else(|| hex(*rgb));
+                    let edit = ui.add(
+                        egui::TextEdit::singleline(&mut value)
+                            .desired_width(104.)
+                            .char_limit(7)
+                            .font(theme::medium(14.)),
+                    );
+                    if edit.changed() {
+                        let digits = value.trim().trim_start_matches('#');
+                        if digits.len() == 6
+                            && let Ok(n) = u32::from_str_radix(digits, 16)
+                        {
+                            let [_, r, g, b] = n.to_be_bytes();
+                            *rgb = [r, g, b];
+                        }
+                    }
+                    // has_focus reads the same egui context that data_mut locks.
+                    let focused = edit.has_focus();
+                    ui.data_mut(|d| {
+                        if focused {
+                            d.insert_temp(id, value);
+                        } else {
+                            d.remove::<String>(id);
+                        }
+                    });
+                    let copied_id = id.with("copied");
+                    let now = ui.input(|input| input.time);
+                    let copied = ui
+                        .data(|data| data.get_temp::<f64>(copied_id))
+                        .is_some_and(|until| until > now);
+                    if theme::icon_button(
+                        ui,
+                        if copied { Icon::Check } else { Icon::Copy },
+                        16.,
+                        neutral.secondary,
+                        neutral.text,
+                        &gettext(locale, "Copy"),
+                    )
+                    .clicked()
+                    {
+                        ui.ctx().copy_text(hex(*rgb));
+                        ui.data_mut(|d| d.insert_temp(copied_id, now + 1.));
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_secs(1));
+                    }
+                });
+                colour_spectrum(ui, rgb);
+            });
+        });
+}
+
+fn text_colors(ui: &mut Ui, p: &Palette, locale: Locale, s: &mut Surfaces) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4., 4.);
         let tones = if p.dark {
@@ -135,7 +302,7 @@ fn text_colors(ui: &mut Ui, p: &Palette, s: &mut Surfaces) {
                 s.text = rgb;
             }
         }
-        ui.color_edit_button_srgb(&mut s.text);
+        colour_picker(ui, p, locale, &mut s.text);
     });
 }
 
@@ -154,7 +321,6 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
     let appearance = gettext(locale, "Appearance");
     let materials = [
         (Material::Off, gettext(locale, "Default")),
-        (Material::Mica, "Mica".into()),
         (Material::Acrylic, gettext(locale, "Acrylic")),
     ];
     let themes = [
@@ -228,6 +394,13 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
     ];
     let details = [
         (
+            Control::HeaderLogo,
+            RowText::new(
+                gettext(locale, "Title bar logo"),
+                gettext(locale, "Only changes the logo next to Spotifast in the top left."),
+            ),
+        ),
+        (
             Control::Cards,
             RowText::new(
                 gettext(locale, "Cards and buttons"),
@@ -255,8 +428,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
         gettext(locale, "Colours"),
         gettext(locale, "Details"),
     ];
-    let titles: [String; 3] =
-        std::array::from_fn(|i| format!("{} · {} · {}", appearance, i + 1, groups[i]));
+    let titles: [String; 3] = std::array::from_fn(|i| format!("{} {}", appearance, groups[i]));
     let cards = [base.as_slice(), colors.as_slice(), details.as_slice()];
     let visible: [bool; 3] = std::array::from_fn(|i| {
         cards[i]
@@ -266,133 +438,138 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
     if !visible.contains(&true) {
         return false;
     }
-    ui.add_space(10.);
-    theme::text(ui, &*appearance, theme::bold(18.), p.text);
-    let material = materials
-        .iter()
-        .find(|x| x.0 == s.material)
-        .map_or("", |x| x.1.as_ref());
-    let scheme = themes
-        .iter()
-        .find(|x| x.0 == s.colors)
-        .map_or("", |x| x.1.as_ref());
-    let mut summary = format!("{} · {} · {}", mode_name(locale, mode), material, scheme);
-    if preset {
-        summary.push_str(&format!(" · {selected}"));
-    }
-    theme::subtle(ui, &p, &summary);
     let mut reset = false;
-    for (index, rows) in cards.into_iter().enumerate() {
-        let title = &titles[index];
-        if !visible[index] {
-            continue;
-        }
-        ui.push_id(("appearance-group", index), |ui| {
-            section(
-                ui,
-                &p,
-                &format!("{}   {}", index + 1, groups[index]),
-                |ui| {
-                    for (field, row) in rows {
-                        if !row.matches(needle, title) {
-                            continue;
-                        }
-                        ui.push_id(field, |ui| {
-                            let control = |ui: &mut Ui| match field {
-                                Control::Material => pick(
-                                    ui,
-                                    "material",
-                                    &mut s.material,
-                                    &materials.each_ref().map(|(v, n)| (*v, n.as_ref())),
-                                ),
-                                Control::Mode => {
-                                    ui.horizontal(|ui| {
-                                        for value in ThemeChoice::ALL.into_iter().rev() {
-                                            if theme::soft_button(
-                                                ui,
-                                                &p,
-                                                None,
-                                                &mode_name(locale, value),
-                                                mode == value,
-                                            )
-                                            .clicked()
-                                            {
-                                                mode = value;
-                                            }
-                                        }
-                                    });
-                                }
-                                Control::Scheme => {
-                                    let options = themes.each_ref().map(|(v, n)| (*v, n.as_ref()));
-                                    let count = if s.material == Material::Off { 2 } else { 3 };
-                                    pick(ui, "colours", &mut s.colors, &options[..count]);
-                                }
-                                Control::Combination => combinations(ui, &p, locale, &mut s),
-                                Control::Transparency => {
-                                    percent(ui, &p, &mut s.preset_transparency)
-                                }
-                                Control::Intensity => percent(ui, &p, &mut s.preset_intensity),
-                                Control::WindowColor => {
-                                    ui.color_edit_button_srgb(&mut s.window.color);
-                                }
-                                Control::WindowAlpha => percent(
-                                    ui,
-                                    &p,
-                                    if custom {
-                                        &mut s.window.transparency
-                                    } else {
-                                        &mut s.neutral_transparency[0]
-                                    },
-                                ),
-                                Control::WindowStrength => percent(ui, &p, &mut s.window.intensity),
-                                Control::BodyColor => {
-                                    ui.color_edit_button_srgb(&mut s.body.color);
-                                }
-                                Control::BodyAlpha => percent(
-                                    ui,
-                                    &p,
-                                    if custom {
-                                        &mut s.body.transparency
-                                    } else {
-                                        &mut s.neutral_transparency[1]
-                                    },
-                                ),
-                                Control::BodyStrength => percent(ui, &p, &mut s.body.intensity),
-                                Control::Cards => percent(ui, &p, &mut s.card_opacity),
-                                Control::Foreground => pick(
-                                    ui,
-                                    "foreground",
-                                    &mut s.custom_text,
-                                    &[
-                                        (false, &gettext(locale, "Default")),
-                                        (true, &gettext(locale, "Custom")),
-                                    ],
-                                ),
-                                Control::TextColor => text_colors(ui, &p, &mut s),
-                                Control::Reset => {
-                                    reset = theme::soft_button(
+    section(ui, &p, &appearance, |ui| {
+        let icons = [Icon::Monitor, Icon::Pencil, Icon::Settings];
+        let mut first = true;
+        for (index, rows) in cards.into_iter().enumerate() {
+            if !visible[index] {
+                continue;
+            }
+            let title = &titles[index];
+            if !first {
+                ui.add_space(4.);
+                ui.separator();
+                ui.add_space(8.);
+            }
+            first = false;
+            ui.horizontal(|ui| {
+                theme::icon(ui, icons[index], 16., p.secondary);
+                theme::text(ui, groups[index].as_ref(), theme::semibold(15.), p.text);
+            });
+            ui.add_space(6.);
+            for (field, row) in rows {
+                if !row.matches(needle, title) {
+                    continue;
+                }
+                ui.push_id(field, |ui| {
+                    let control = |ui: &mut Ui| match field {
+                        Control::Material => pick(
+                            ui,
+                            "material",
+                            &mut s.material,
+                            &materials.each_ref().map(|(v, n)| (*v, n.as_ref())),
+                        ),
+                        Control::Mode => {
+                            ui.horizontal(|ui| {
+                                for value in ThemeChoice::ALL.into_iter().rev() {
+                                    if theme::soft_button(
                                         ui,
                                         &p,
                                         None,
-                                        &gettext(locale, "Restore defaults"),
-                                        false,
+                                        &mode_name(locale, value),
+                                        mode == value,
                                     )
-                                    .clicked();
+                                    .clicked()
+                                    {
+                                        mode = value;
+                                    }
                                 }
-                            };
-                            if matches!(field, Control::Combination | Control::TextColor) {
-                                super::filtered_row_sized(
-                                    ui, &p, needle, title, row, 390., control,
-                                );
+                            });
+                        }
+                        Control::Scheme => {
+                            let options = themes.each_ref().map(|(v, n)| (*v, n.as_ref()));
+                            let count = if s.material == Material::Off { 2 } else { 3 };
+                            pick(ui, "colours", &mut s.colors, &options[..count]);
+                        }
+                        Control::Combination => combinations(ui, &p, locale, &mut s),
+                        Control::Transparency => percent(ui, &p, &mut s.preset_transparency),
+                        Control::Intensity => percent(ui, &p, &mut s.preset_intensity),
+                        Control::WindowColor => {
+                            colour_picker(ui, &p, locale, &mut s.window.color);
+                        }
+                        Control::WindowAlpha => percent(
+                            ui,
+                            &p,
+                            if custom {
+                                &mut s.window.transparency
                             } else {
-                                filtered_row(ui, &p, needle, title, row, control);
-                            }
-                        });
+                                &mut s.neutral_transparency[0]
+                            },
+                        ),
+                        Control::WindowStrength => percent(ui, &p, &mut s.window.intensity),
+                        Control::BodyColor => {
+                            colour_picker(ui, &p, locale, &mut s.body.color);
+                        }
+                        Control::BodyAlpha => percent(
+                            ui,
+                            &p,
+                            if custom {
+                                &mut s.body.transparency
+                            } else {
+                                &mut s.neutral_transparency[1]
+                            },
+                        ),
+                        Control::BodyStrength => percent(ui, &p, &mut s.body.intensity),
+                        Control::HeaderLogo => {
+                            use crate::util::Mark;
+                            let choices = [
+                                (Mark::Colour, pgettext(locale, "tray icon", "Colour")),
+                                (Mark::White, pgettext(locale, "tray icon", "White")),
+                                (Mark::Black, pgettext(locale, "tray icon", "Black")),
+                            ];
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6., 6.);
+                                for (mark, label) in choices.into_iter().rev() {
+                                    if theme::soft_button(ui, &p, None, &label, s.header_logo == mark)
+                                        .clicked()
+                                    {
+                                        s.header_logo = mark;
+                                    }
+                                }
+                            });
+                        }
+                        Control::Cards => percent(ui, &p, &mut s.card_opacity),
+                        Control::Foreground => pick(
+                            ui,
+                            "foreground",
+                            &mut s.custom_text,
+                            &[
+                                (false, &gettext(locale, "Default")),
+                                (true, &gettext(locale, "Custom")),
+                            ],
+                        ),
+                        Control::TextColor => text_colors(ui, &p, locale, &mut s),
+                        Control::Reset => {
+                            reset = theme::soft_button(
+                                ui,
+                                &p,
+                                None,
+                                &gettext(locale, "Restore defaults"),
+                                false,
+                            )
+                            .clicked();
+                        }
+                    };
+                    if matches!(field, Control::Combination | Control::TextColor) {
+                        super::filtered_row_sized(ui, &p, needle, title, row, 420., control);
+                    } else {
+                        filtered_row(ui, &p, needle, title, row, control);
                     }
-                },
-            );
-        });
-    }
+                });
+            }
+        }
+    });
     if reset {
         s = Surfaces::default();
         mode = ThemeChoice::Dark;

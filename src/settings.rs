@@ -47,7 +47,7 @@ pub enum ThemeChoice {
     System,
 }
 
-/// How the tray icon is drawn on Linux and Windows: in colour, or white or
+/// How the tray icon is drawn on Linux: in colour, or white or
 /// black to match the panel. The macOS menu bar always gets the template
 /// image, which it draws black or white to match itself.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -361,7 +361,7 @@ pub struct Settings {
     pub playback_authorized: bool,
     /// Closing the window hides to the tray and keeps the music playing.
     pub keep_playing_in_background: bool,
-    /// Linux and Windows: the tray icon in colour, white or black (#128).
+    /// Linux tray colour. Retained for compatibility with older Windows settings.
     pub tray_icon: TrayIcon,
     /// Show the interactive Now Playing widget when hovering over the MacBook notch.
     pub mac_notch_widget: bool,
@@ -372,9 +372,8 @@ pub struct Settings {
     pub check_for_updates: bool,
     /// A newer release on the same major version downloads in the
     /// background and installs at the next start (fastframe-update's
-    /// `policy`). Replaces `download_updates_automatically`, which only
-    /// downloaded and was off by default; that key is no longer read, so
-    /// every copy starts with this on.
+    /// `policy`). This is opt-in. The old download-only setting
+    /// `download_updates_automatically` is no longer read.
     pub update_automatically: bool,
     /// The newest version that ran on this computer, so a person who went
     /// back to an older one is not updated past it on its own.
@@ -550,8 +549,8 @@ impl Default for Settings {
             tray_icon: TrayIcon::Colour,
             mac_notch_widget: false,
             mac_show_in_dock: true,
-            check_for_updates: true,
-            update_automatically: true,
+            check_for_updates: false,
+            update_automatically: false,
             newest_run: None,
             pinned_contexts: Vec::new(),
             liked_songs_pinned: true,

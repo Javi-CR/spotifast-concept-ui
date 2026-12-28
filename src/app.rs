@@ -1172,13 +1172,12 @@ pub fn shows_in_dock(setting: bool, menu_bar_item: bool) -> bool {
     setting || !menu_bar_item
 }
 
-/// The tray icon's rendition for the Tray icon setting (#128). The macOS
-/// menu bar keeps the template image, which it already draws black or white
-/// to match itself, so the setting is not offered there.
+/// Windows always uses the main icon, even with an older saved tray preference.
+/// The macOS menu bar automatically tints its template.
 fn tray_icon_colour(choice: crate::settings::TrayIcon) -> fastframe_tray::IconColour {
     use crate::settings::TrayIcon;
     use fastframe_tray::IconColour;
-    if cfg!(target_os = "macos") {
+    if cfg!(any(windows, target_os = "macos")) {
         return IconColour::Original;
     }
     match choice {
@@ -1196,7 +1195,7 @@ fn tray_config() -> fastframe_tray::Config {
         id: "spotifast",
         title: "Spotifast".into(),
         icon: util::app_icon_rgba,
-        template_icon: Some(util::tray_template_rgba),
+        template_icon: Some(util::tray_template),
         themed_icon: true,
         menu: vec![
             MenuItem::action(TRAY_SHOW, "Show or hide Spotifast"),
@@ -6313,6 +6312,12 @@ impl App {
             has_track: now.is_some(),
             playing: now.as_ref().is_some_and(|now| now.playing),
             can_control: now.as_ref().is_some_and(|now| now.can_control),
+            locale: self.locale,
+            saved: now.as_ref().is_some_and(|now| self.is_saved(&now.uri) == Some(true)),
+            song_uri: now
+                .filter(|now| !now.is_episode && now.uri.starts_with("spotify:track:")
+                    && util::uri_id(&now.uri).is_some())
+                .map(|now| now.uri),
             dark,
         }
     }
@@ -6392,7 +6397,6 @@ impl App {
             tray.set_label(TRAY_PLAY_PAUSE, play_pause_label(playing));
         }
         if let Some(tray) = &mut self.tray {
-            // Changes the item only when the setting did.
             tray.set_icon_colour(tray_icon_colour(self.settings.tray_icon));
         }
         #[cfg(target_os = "macos")]
@@ -26957,15 +26961,13 @@ mod tests {
         app.adopt_custom_themes(ctx);
     }
 
-    /// The Tray icon setting picks the tray's rendition on Linux and
-    /// Windows, Colour being today's icon; the macOS menu bar keeps its
-    /// template image whatever the file says (#128).
+    /// Legacy tray preferences cannot recolour the Windows taskbar or tray.
     #[test]
-    fn the_tray_icon_setting_picks_the_rendition_except_on_macos() {
+    fn the_tray_setting_is_ignored_on_windows_and_macos() {
         use crate::settings::TrayIcon;
         use fastframe_tray::IconColour;
         let renditions = [TrayIcon::Colour, TrayIcon::White, TrayIcon::Black].map(tray_icon_colour);
-        if cfg!(target_os = "macos") {
+        if cfg!(any(windows, target_os = "macos")) {
             assert_eq!(renditions, [IconColour::Original; 3]);
         } else {
             assert_eq!(
@@ -29749,16 +29751,16 @@ mod tests {
         app.local.playback = Playback::Playing;
         let state = app.thumb_state(true);
         assert!(state.has_track && state.playing && state.can_control);
-        assert_eq!(buttons(&state)[1].icon, Icon::Pause);
+        assert_eq!(buttons(&state)[2].icon, Icon::Pause);
         app.apply(ThumbCommand::PlayPause.action(&state).unwrap(), &ctx);
         assert_eq!(
-            buttons(&app.thumb_state(true))[1].icon,
+            buttons(&app.thumb_state(true))[2].icon,
             Icon::Play,
             "pause updates before a backend reply"
         );
         app.window_gone();
         app.attach(&ctx);
-        assert_eq!(buttons(&app.thumb_state(false))[1].icon, Icon::Play);
+        assert_eq!(buttons(&app.thumb_state(false))[2].icon, Icon::Play);
         assert!(!app.thumb_state(false).dark);
         app.backend.shutdown();
     }

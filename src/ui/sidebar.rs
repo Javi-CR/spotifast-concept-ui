@@ -600,6 +600,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }),
         );
     let response = panel.show(ui, |ui| {
+        if cfg!(windows) && palette.dark != ui.visuals().dark_mode {
+            theme::apply_local(ui, &palette);
+        }
         let art_rect = expanded_art.then(|| expanded_art_rect(ui));
         if let Some(rect) = art_rect.filter(|_| !floating_art) {
             reserve_expanded_art(ui, rect);

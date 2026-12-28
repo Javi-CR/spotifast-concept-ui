@@ -48,6 +48,11 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     if !embedded {
         super::player_bar::show(app, ui);
     }
+    let content_palette = app.palette;
+    app.palette = app.settings.surfaces.chrome(content_palette);
+    if app.palette.dark != content_palette.dark {
+        crate::theme::apply_local(&mut header, &app.palette);
+    }
     if app.settings.sidebar_visible {
         super::sidebar::show(app, ui);
     } else {
@@ -58,6 +63,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     crate::theme::with_text_scale(0.9, || {
         super::topbar::show_at(app, &mut header, bounds.left())
     });
+    app.palette = content_palette;
     ui.painter().rect_filled(bounds, RADIUS, inner);
     let mut content = bounds;
     if !embedded {

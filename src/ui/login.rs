@@ -104,7 +104,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                     .layout(Layout::top_down(Align::Center)),
             );
             Frame::new()
-                .fill(palette.panel)
+                // The sidebar can have the opposite contrast to the sign-in text.
+                .fill(if cfg!(windows) { palette.overlay } else { palette.panel })
                 .stroke(Stroke::new(1.0, palette.outline))
                 .corner_radius(CornerRadius::same(theme::RADIUS + 8))
                 .inner_margin(Margin::same(36))
@@ -423,7 +424,7 @@ pub(super) fn step(
         ui.painter().circle_filled(
             badge.center(),
             11.0,
-            super::blend(palette.panel, palette.accent, 0.18),
+            super::blend(palette.overlay, palette.accent, 0.18),
         );
         ui.painter().text(
             badge.center(),

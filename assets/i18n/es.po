@@ -4520,3 +4520,11 @@ msgstr "Estilo"
 
 msgid "Page text size"
 msgstr "Tamaño del texto del contenido"
+
+#: src/ui/settings/surfaces.rs
+msgid "Title bar logo"
+msgstr "Logo de la barra de título"
+
+#: src/ui/settings/surfaces.rs
+msgid "Only changes the logo next to Spotifast in the top left."
+msgstr "Solo cambia el logo junto a Spotifast en la esquina superior izquierda."

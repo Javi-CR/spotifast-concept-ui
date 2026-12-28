@@ -79,8 +79,7 @@ pub(super) fn draw(app: &mut App, ui: &mut egui::Ui, body_alpha: Option<u8>) {
             let now = app.now_playing();
             // The whole bar, margins included, behind everything else.
             let behind = rect.expand2(vec2(16.0, 0.0));
-            let visual = behind.shrink2(vec2(f32::from(radius), 0.));
-            if visualizer(app, ui, visual, now.as_ref()) {
+            if visualizer(app, ui, behind, f32::from(radius), now.as_ref()) {
                 theme::visualiser_frame(ui.ctx(), app.visualiser_fps());
             }
             // Its empty space is the visualizer's control, as Winamp's
@@ -144,7 +143,13 @@ pub(super) fn draw(app: &mut App, ui: &mut egui::Ui, body_alpha: Option<u8>) {
 /// computer across `rect`, in colours drawn from the cover. It reads the
 /// same post-equalizer, pre-volume sound as the mini player's visualizer,
 /// so the volume never moves it. Returns whether it is still moving.
-fn visualizer(app: &mut App, ui: &egui::Ui, rect: Rect, now: Option<&NowPlaying>) -> bool {
+fn visualizer(
+    app: &mut App,
+    ui: &egui::Ui,
+    rect: Rect,
+    radius: f32,
+    now: Option<&NowPlaying>,
+) -> bool {
     use crate::settings::PlayerBarVis;
     use crate::vis;
     let mode = app.settings.player_bar_vis;
@@ -172,7 +177,7 @@ fn visualizer(app: &mut App, ui: &egui::Ui, rect: Rect, now: Option<&NowPlaying>
                 .player_bar_analyser
                 .step(&samples, std::time::Instant::now());
             let peaks = app.player_bar_analyser.peaks();
-            spectrum(&painter, rect, &levels, &peaks, &colours, strength);
+            spectrum(&painter, rect, &levels, &peaks, &colours, strength, radius);
             sounding || !app.player_bar_analyser.settled()
         }
         PlayerBarVis::Waveform => {
@@ -188,6 +193,7 @@ fn visualizer(app: &mut App, ui: &egui::Ui, rect: Rect, now: Option<&NowPlaying>
             waveform(
                 &painter,
                 rect,
+                radius,
                 &vis::scope_line(&samples, count),
                 &colours,
                 strength,
@@ -289,6 +295,15 @@ fn shaded(mesh: &mut egui::Mesh, rect: Rect, top: Color32, bottom: Color32) {
     mesh.add_triangle(base, base + 2, base + 3);
 }
 
+fn arc_bottom(rect: Rect, radius: f32, x: f32) -> f32 {
+    let distance = (x - rect.left()).min(rect.right() - x);
+    if distance >= radius {
+        return rect.bottom();
+    }
+    let dx = radius - distance;
+    rect.bottom() - radius + (radius * radius - dx * dx).max(0.).sqrt()
+}
+
 /// Bars rising from the foot of the player bar, swept across the
 /// visualizer's colours from the bass to the treble, with a soft glow, a
 /// peak cap hanging above each, and the whole foot of the bar breathing with
@@ -300,6 +315,7 @@ fn spectrum(
     peaks: &[f32],
     colours: &[Color32],
     strength: f32,
+    radius: f32,
 ) {
     let bands = levels.len() as f32;
     let width = (rect.width() - SPECTRUM_GAP * (bands - 1.0)) / bands;
@@ -307,11 +323,44 @@ fn spectrum(
     let reach = rect.height() - PEAK_GAP - PEAK_HEIGHT - 1.0;
     let mut mesh = egui::Mesh::default();
 
+    // Only subdivide the two bottom arcs. The rest of each band remains
+    // one quad, including the first and last bands at full width.
+    let gradient = |mesh: &mut egui::Mesh, area: Rect, top: Color32, bottom: Color32| {
+        if radius == 0.
+            || area.bottom() <= rect.bottom() - radius
+            || (area.left() >= rect.left() + radius && area.right() <= rect.right() - radius)
+        {
+            shaded(mesh, area, top, bottom);
+            return;
+        }
+        let mut x = area.left().max(rect.left());
+        let end = area.right().min(rect.right());
+        while x < end {
+            let next = if x >= rect.left() + radius && x < rect.right() - radius {
+                (rect.right() - radius).min(end)
+            } else {
+                (x + 1.).min(end)
+            };
+            let y = area
+                .bottom()
+                .min(arc_bottom(rect, radius, (x + next) * 0.5));
+            if y > area.top() {
+                let t = (y - area.top()) / area.height();
+                shaded(
+                    mesh,
+                    Rect::from_min_max(pos2(x, area.top()), pos2(next, y)),
+                    top,
+                    top.lerp_to_gamma(bottom, t),
+                );
+            }
+            x = next;
+        }
+    };
     // The bass pulse: a glow along the foot, as strong as the low bands.
     let bass = levels.iter().take(levels.len() / 8).copied().sum::<f32>()
         / (levels.len() / 8).max(1) as f32;
     let pulse = Rect::from_min_max(pos2(rect.left(), rect.center().y), rect.right_bottom());
-    shaded(
+    gradient(
         &mut mesh,
         pulse,
         Color32::TRANSPARENT,
@@ -328,14 +377,14 @@ fn spectrum(
                 pos2(left + width, rect.bottom()),
             );
             // The glow: the bar again, wider and fainter.
-            shaded(
+            gradient(
                 &mut mesh,
                 bar.expand2(vec2(SPECTRUM_GAP, 3.0)),
                 colour.gamma_multiply(GLOW_ALPHA * strength * 0.3),
                 colour.gamma_multiply(GLOW_ALPHA * strength),
             );
             let (foot, top) = (SPECTRUM_ALPHA.0 * strength, SPECTRUM_ALPHA.1 * strength);
-            shaded(
+            gradient(
                 &mut mesh,
                 bar,
                 colour.gamma_multiply(foot + (top - foot) * level),
@@ -345,7 +394,7 @@ fn spectrum(
         let cap = peak * reach;
         if cap >= 2.0 {
             let y = rect.bottom() - cap - PEAK_GAP;
-            shaded(
+            gradient(
                 &mut mesh,
                 Rect::from_min_max(pos2(left, y - PEAK_HEIGHT), pos2(left + width, y)),
                 colour.gamma_multiply(PEAK_ALPHA),
@@ -362,6 +411,7 @@ fn spectrum(
 fn waveform(
     painter: &egui::Painter,
     rect: Rect,
+    radius: f32,
     trace: &[f32],
     colours: &[Color32],
     strength: f32,
@@ -372,8 +422,13 @@ fn waveform(
     let reach = rect.height() * 0.46;
     let step = rect.width() / (trace.len() - 1) as f32;
     let midline = rect.center().y;
-    let point =
-        |index: usize, value: f32| pos2(rect.left() + index as f32 * step, midline - value * reach);
+    let point = |index: usize, value: f32| {
+        let x = rect.left() + index as f32 * step;
+        pos2(
+            x,
+            (midline - value * reach).min(arc_bottom(rect, radius, x)),
+        )
+    };
     let colour_at = |index: usize| swept(colours, index as f32 / (trace.len() - 1) as f32);
 
     // The shading between the wave and the midline.

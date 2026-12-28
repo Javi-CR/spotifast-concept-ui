@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Material {
     Off,
-    Mica,
+    #[serde(alias = "Mica")]
     Acrylic,
 }
 
@@ -40,6 +40,7 @@ impl Default for Layer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Surfaces {
+    pub header_logo: crate::util::Mark,
     pub material: Material,
     pub colors: Colors,
     pub preset: usize,
@@ -56,7 +57,8 @@ pub struct Surfaces {
 impl Default for Surfaces {
     fn default() -> Self {
         Self {
-            material: Material::Mica,
+            header_logo: crate::util::Mark::Colour,
+            material: Material::Acrylic,
             colors: Colors::Preset,
             preset: 0,
             preset_intensity: 100,
@@ -95,6 +97,12 @@ fn fraction(n: u8) -> f32 {
 
 fn rgb([r, g, b]: [u8; 3]) -> Color32 {
     Color32::from_rgb(r, g, b)
+}
+
+// Relative luminance where white and black have equal contrast.
+pub(crate) fn dark_background(color: Color32) -> bool {
+    let c = egui::Rgba::from(color);
+    0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b() < 0.179
 }
 
 fn tone(color: [u8; 3], intensity: u8, dark: bool) -> Color32 {
@@ -137,9 +145,35 @@ impl Surfaces {
             Colors::Neutral if p.dark => [rgb([15, 17, 20]), rgb([21, 24, 28])],
             Colors::Neutral => [rgb([248, 249, 251]), Color32::WHITE],
         };
+        let background = p.window;
+        self.foreground(p, background)
+    }
+
+    pub(crate) fn chrome(&self, p: Palette) -> Palette {
+        self.foreground(p, p.panel)
+    }
+
+    fn foreground(&self, mut p: Palette, background: Color32) -> Palette {
+        if self.colors == Colors::Custom && dark_background(background) != p.dark {
+            let (panel, window) = (p.panel, p.window);
+            p = if p.dark {
+                Palette::light()
+            } else {
+                Palette::dark()
+            };
+            p.panel = panel;
+            p.window = window;
+        }
         p.tint = Color32::TRANSPARENT;
         if self.custom_text {
             p.text = rgb(self.text);
+            p.accent = p.text;
+            p.on_accent = if dark_background(p.text) {
+                Color32::WHITE
+            } else {
+                Color32::BLACK
+            };
+            p.accent_hover = p.text.lerp_to_gamma(p.on_accent, 0.12);
             p.secondary = p.text.gamma_multiply(0.76);
             p.dim = p.text.gamma_multiply(0.58);
         }
@@ -156,7 +190,7 @@ impl Surfaces {
     pub fn layers(&self, p: &Palette, available: bool) -> [Color32; 2] {
         let cap = match self.material {
             Material::Off => 0.,
-            Material::Mica | Material::Acrylic => 1.,
+            Material::Acrylic => 1.,
         };
         let [window, body] = match self.colors {
             Colors::Original | Colors::Preset => [self.preset_transparency; 2],
@@ -207,9 +241,11 @@ mod tests {
     }
 
     #[test]
-    fn both_materials_apply_the_full_slider_range_only_with_a_backdrop() {
+    fn acrylic_and_legacy_settings_use_the_full_transparency_range() {
         let p = Palette::dark();
-        for material in [Material::Mica, Material::Acrylic] {
+        let legacy: Surfaces = serde_json::from_str(r#"{"material":"Mica"}"#).unwrap();
+        assert_eq!(legacy.material, Material::Acrylic);
+        for material in [legacy.material, Surfaces::default().material] {
             let s = Surfaces {
                 material,
                 colors: Colors::Neutral,

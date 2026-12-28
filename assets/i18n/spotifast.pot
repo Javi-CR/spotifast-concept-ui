@@ -4296,3 +4296,11 @@ msgstr ""
 
 msgid "Page text size"
 msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Title bar logo"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Only changes the logo next to Spotifast in the top left."
+msgstr ""

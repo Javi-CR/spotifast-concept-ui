@@ -697,6 +697,12 @@ pub(crate) fn run() -> eframe::Result<()> {
                     );
                 }
             }
+            // Windows maintains a separate large icon for the taskbar and Alt+Tab.
+            #[cfg(windows)]
+            if let Some(window) = cc.winit_window() {
+                use winit::platform::windows::WindowExtWindows;
+                window.set_taskbar_icon(util::taskbar_icon());
+            }
             let mut app = lease.take(&cc.egui_ctx);
             // Built once per window, before the first frame; the
             // handler wakes the loop so a menu pick is not held until
@@ -1354,7 +1360,7 @@ impl Backdrop {
     fn apply(self, window: raw_window_handle::Win32WindowHandle) -> bool {
         use spotifast::surfaces::Material;
         use windows_sys::Win32::Graphics::Dwm::{
-            DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+            DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
             DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
             DwmSetWindowAttribute,
         };
@@ -1396,10 +1402,9 @@ impl Backdrop {
         set(DWMWA_USE_IMMERSIVE_DARK_MODE, i32::from(self.dark));
         let kind = match self.material {
             Material::Off => DWMSBT_NONE,
-            Material::Mica => DWMSBT_MAINWINDOW,
             Material::Acrylic => DWMSBT_TRANSIENTWINDOW,
         };
-        // Both explicit Windows 11 materials cover the entire window.
+        // Windows 11 Acrylic covers the entire window.
         // Extending the non-client frame over the transparent client would
         // also expose DWM's caption buttons beneath our integrated header.
         let active = set(DWMWA_SYSTEMBACKDROP_TYPE, kind) && kind != DWMSBT_NONE;
@@ -1466,7 +1471,7 @@ impl Shell {
         let app = &mut *self.app;
         #[cfg(windows)]
         for command in self.thumbbar.drain_commands() {
-            if let Some(action) = command.action(&app.thumb_state(false)) {
+            if let Some(action) = self.thumbbar.action(command, &app.thumb_state(false)) {
                 app.actions.push(action);
             }
         }

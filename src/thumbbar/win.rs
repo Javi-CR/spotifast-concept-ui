@@ -146,7 +146,7 @@ struct Attached {
     /// What the buttons were last given, so an unchanged frame is free.
     shown: Option<ThumbState>,
     /// The glyphs, made once each and kept for as long as the toolbar can
-    /// draw them. There are four, a button wears three at a time, and a
+    /// draw them. Only the heart and playback glyphs change, and a
     /// change usually moves one of them, so making them per change spent
     /// most of its time handing Windows handles it had just been given
     /// back. Keeping them also settles the question of when the taskbar has
@@ -284,6 +284,18 @@ impl ThumbBar {
         }
     }
 
+    /// Ignore a stale heart click if the song or its saved state changed
+    /// while the Windows message was queued.
+    pub fn action(&self, command: ThumbCommand, current: &ThumbState) -> Option<crate::model::Action> {
+        if command == ThumbCommand::ToggleSaved {
+            let shown = self.attached.as_ref()?.shown.as_ref()?;
+            if shown.song_uri != current.song_uri || shown.saved != current.saved {
+                return None;
+            }
+        }
+        command.action(current)
+    }
+
     pub fn drain_commands(&self) -> Vec<ThumbCommand> {
         self.presses
             .as_ref()
@@ -318,7 +330,7 @@ impl Attached {
             self.icon_size = size;
             self.shown = None;
         }
-        if self.shown == Some(state) {
+        if self.shown.as_ref() == Some(&state) {
             return;
         }
         if self.taskbar == 0 && !self.connect() {
@@ -331,7 +343,7 @@ impl Attached {
         let mut descriptors = Vec::with_capacity(COUNT);
         for button in &buttons {
             let icon = self.icon_handle(button.icon, state.dark);
-            descriptors.push(descriptor(button, icon as HICON));
+            descriptors.push(descriptor(button, icon as HICON, state.locale));
         }
 
         let taskbar = self.taskbar as *mut ITaskbarList3;
@@ -529,14 +541,15 @@ fn icon_size(hwnd: HWND) -> u32 {
 }
 
 /// One button as Windows wants it described.
-fn descriptor(button: &Button, icon: HICON) -> THUMBBUTTON {
+fn descriptor(button: &Button, icon: HICON, locale: crate::i18n::Locale) -> THUMBBUTTON {
     let mut thumb: THUMBBUTTON = unsafe { std::mem::zeroed() };
     thumb.dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
     thumb.iId = button.id;
     thumb.hIcon = icon;
     // The zeroed tail is the terminator, so the last slot stays untouched.
+    let label = crate::i18n::gettext(locale, button.tip);
     let tip = thumb.szTip.len() - 1;
-    for (slot, unit) in thumb.szTip[..tip].iter_mut().zip(button.tip.encode_utf16()) {
+    for (slot, unit) in thumb.szTip[..tip].iter_mut().zip(label.encode_utf16()) {
         *slot = unit;
     }
     thumb.dwFlags = if button.enabled {
@@ -951,6 +964,7 @@ mod tests {
             playing: true,
             can_control: true,
             dark: true,
+            ..Default::default()
         };
         // #given a toolbar standing on the first taskbar button
         let mut attached = Attached {

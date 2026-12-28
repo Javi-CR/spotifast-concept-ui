@@ -159,17 +159,33 @@ impl ButtonStyle for SoftStyle {
     fn paint(&self, ui: &egui::Ui, button: &ButtonConfiguration<'_>) {
         let theme = button.tokens();
         let state = button.state;
-        let fill = if state.selected {
-            theme.foreground
-        } else if state.hovered {
-            theme.secondary.hover
+        // Fastframe tokens follow the main page. The Windows sidebar can
+        // have the opposite light/dark palette, applied locally to its Ui.
+        let (foreground, surface, hover) = if cfg!(windows) {
+            let visuals = ui.visuals();
+            (
+                visuals.override_text_color.unwrap_or(theme.foreground),
+                visuals.widgets.inactive.bg_fill,
+                visuals.widgets.hovered.bg_fill,
+            )
         } else {
-            theme.secondary.background
+            (theme.foreground, theme.secondary.background, theme.secondary.hover)
         };
-        let text = if state.selected {
-            theme.background
+        let fill = if state.selected {
+            foreground
+        } else if state.hovered {
+            hover
         } else {
-            theme.foreground
+            surface
+        };
+        let text = if !state.selected {
+            foreground
+        } else if !cfg!(windows) {
+            theme.background
+        } else if crate::surfaces::dark_background(fill) {
+            Color32::WHITE
+        } else {
+            Color32::BLACK
         };
         button.paint_frame(button.rect.height() / 2.0, fill, None);
         button.paint_content(ui, text, false);

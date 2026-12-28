@@ -21,9 +21,9 @@ const SPINNER_SIZE: f32 = 15.0;
 /// A badge is as tall as its text plus this, and as wide as its text plus
 /// the padding its own label needs.
 const BADGE_PADDING_Y: f32 = 12.0;
-const DEVICE_BADGE_PADDING: f32 = 28.0;
-/// The text starts 24 px in; leave 8 px after it to match the space before
-/// the icon.
+// Equal insets around the device icon and label.
+const DEVICE_BADGE_PADDING: f32 = 12. + 13. + 7. + 12.;
+/// Updates use a tighter inset than the device badge.
 const UPDATE_BADGE_PADDING: f32 = 32.0;
 /// The width the search field aims for, the most it ever takes, and the
 /// least it shrinks to before the badges give up their labels instead.
@@ -138,8 +138,9 @@ fn badge(
         CornerRadius::same(14),
         palette.accent.gamma_multiply(0.16),
     );
+    let inset = (padding - 20.) / 2.;
     let icon_center = if labels {
-        pos2(rect.left() + 14.0, rect.center().y)
+        pos2(rect.left() + inset + 6.5, rect.center().y)
     } else {
         rect.center()
     };
@@ -149,7 +150,7 @@ fn badge(
     );
     if labels {
         ui.painter().galley(
-            pos2(rect.left() + 24.0, rect.center().y - galley.size().y / 2.0),
+            pos2(rect.left() + inset + 20., rect.center().y - galley.size().y / 2.),
             galley,
             palette.accent,
         );
@@ -255,7 +256,12 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                 if app.settings.sidebar_visible {
                     ui.add_space(23.);
                     let sidebar = body_left - super::desktop::GUTTER - ui.max_rect().left();
-                    brand(ui, &palette, (sidebar - 24.).max(96.));
+                    brand(
+                        ui,
+                        &palette,
+                        (sidebar - 24.).max(96.),
+                        app.settings.surfaces.header_logo,
+                    );
                 } else {
                     ui.add_space((super::sidebar::RAIL_WIDTH - 28.) / 2.);
                 }
@@ -362,7 +368,17 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                 badge_width(device_galley.as_ref(), DEVICE_BADGE_PADDING, labels)
                     + badge_width(update_galley.as_ref(), UPDATE_BADGE_PADDING, labels)
             };
-            let search_room = (ui.available_width() - window_controls.topbar_width).max(0.);
+            // Keep the shortcuts attached to search as the sidebar moves.
+            let shortcut_gap = 6.;
+            let shortcut_width = ICON_BUTTON_SIZE + ITEM_SPACING + shortcut_gap;
+            let left = if cfg!(windows) { shortcut_width } else { 0. };
+            let right = if cfg!(windows) && app.visualizers_available() {
+                shortcut_width
+            } else {
+                0.
+            };
+            let search_room =
+                (ui.available_width() - window_controls.topbar_width - left - right).max(0.);
             let name_width = if cfg!(windows) && width >= 890. && search_room >= 440. {
                 app.user.as_ref().map_or(0., |u| {
                     let name = u.name();
@@ -378,17 +394,15 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
             } else {
                 0.
             };
-            let controls = RIGHT_CONTROLS_WIDTH
-                + if cfg!(windows) {
-                    name_width - ICON_BUTTON_SIZE - ITEM_SPACING
-                } else {
-                    0.
-                }
-                - if !app.visualizers_available() {
-                    ICON_BUTTON_SIZE + ITEM_SPACING
-                } else {
-                    0.0
-                }
+            // Reserve the profile and a gap beside search.
+            let right_group = if cfg!(windows) {
+                10. + AVATAR_SIZE + name_width + 8. + 16.
+            } else if app.visualizers_available() {
+                RIGHT_CONTROLS_WIDTH
+            } else {
+                RIGHT_CONTROLS_WIDTH - ICON_BUTTON_SIZE - ITEM_SPACING
+            };
+            let controls = right_group
                 + if !app.network_reachable {
                     ICON_BUTTON_SIZE + 4.0
                 } else {
@@ -410,11 +424,18 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                 // Centre on the window until either group needs the space.
                 fit.labels = search_room - controls - badges(true) >= SEARCH_IDEAL;
                 let room = search_room - controls - badges(fit.labels);
-                fit.search = room.clamp(SEARCH_MIN, 510.);
-                let start = ui.ctx().content_rect().center().x - fit.search / 2.;
+                let max_search = if device_galley.is_some() { 476. } else { 510. };
+                fit.search = room.clamp(SEARCH_MIN, max_search);
+                let start = ui.ctx().content_rect().center().x - fit.search / 2. - left;
                 ui.add_space((start - ui.cursor().left()).clamp(0., (room - fit.search).max(0.)));
+                mini_shortcut(app, ui);
+                ui.add_space(shortcut_gap);
             }
             search(app, ui, fit.search);
+            if right > 0. {
+                ui.add_space(shortcut_gap);
+                milkdrop_shortcut(app, ui);
+            }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(window_controls.topbar_width);
@@ -606,7 +627,7 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                         "Spotifast is offline. Reconnecting automatically when connection returns.",
                     ));
                 }
-                ui.add_space(4.0);
+                ui.add_space(if cfg!(windows) { 8. } else { 4. });
                 if !cfg!(windows)
                     && theme::icon_button(
                         ui,
@@ -620,40 +641,11 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
                 {
                     app.actions.push(Action::Open(Page::Settings));
                 }
-                if app.visualizers_available()
-                    && theme::icon_button(
-                        ui,
-                        Icon::AudioLines,
-                        ICON_BUTTON_ICON,
-                        if app.settings.milkdrop_open {
-                            palette.accent
-                        } else {
-                            palette.secondary
-                        },
-                        palette.text,
-                        super::keys::platform_shortcut(
-                            &gettext(locale, "MilkDrop visualiser (Ctrl+Shift+K)"),
-                            &gettext(locale, "MilkDrop visualiser (Cmd+Shift+K)"),
-                        ),
-                    )
-                    .clicked()
-                {
-                    app.actions.push(Action::ToggleWinampMilkdrop);
-                }
-                if theme::icon_button(
-                    ui,
-                    Icon::Shrink,
-                    ICON_BUTTON_ICON,
-                    palette.secondary,
-                    palette.text,
-                    super::keys::platform_shortcut(
-                        &gettext(locale, "Mini player (Ctrl+M)"),
-                        &gettext(locale, "Mini player (Cmd+Shift+M)"),
-                    ),
-                )
-                .clicked()
-                {
-                    app.actions.push(Action::ToggleWinampWindow);
+                if !cfg!(windows) {
+                    if app.visualizers_available() {
+                        milkdrop_shortcut(app, ui);
+                    }
+                    mini_shortcut(app, ui);
                 }
                 // A quiet spinner once the app has been at something in the
                 // background for a while, long enough that fast requests
@@ -714,10 +706,54 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
     );
 }
 
-fn brand(ui: &mut egui::Ui, palette: &Palette, width: f32) {
+fn milkdrop_shortcut(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    if theme::icon_button(
+        ui,
+        Icon::AudioLines,
+        ICON_BUTTON_ICON,
+        if app.settings.milkdrop_open {
+            palette.accent
+        } else {
+            palette.secondary
+        },
+        palette.text,
+        super::keys::platform_shortcut(
+            &gettext(locale, "MilkDrop visualiser (Ctrl+Shift+K)"),
+            &gettext(locale, "MilkDrop visualiser (Cmd+Shift+K)"),
+        ),
+    )
+    .clicked()
+    {
+        app.actions.push(Action::ToggleWinampMilkdrop);
+    }
+}
+
+fn mini_shortcut(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    if theme::icon_button(
+        ui,
+        Icon::Shrink,
+        ICON_BUTTON_ICON,
+        palette.secondary,
+        palette.text,
+        super::keys::platform_shortcut(
+            &gettext(locale, "Mini player (Ctrl+M)"),
+            &gettext(locale, "Mini player (Cmd+Shift+M)"),
+        ),
+    )
+    .clicked()
+    {
+        app.actions.push(Action::ToggleWinampWindow);
+    }
+}
+
+fn brand(ui: &mut egui::Ui, palette: &Palette, width: f32, mark: crate::util::Mark) {
     let (_, rect) = ui.allocate_space(vec2(width, 28.));
     let y = rect.center().y;
-    theme::logo(ui, pos2(rect.left() + 9., y), 18.);
+    theme::draw_mark(ui, pos2(rect.left() + 9., y), 18., mark);
     caption_text(
         ui,
         "Spotifast",

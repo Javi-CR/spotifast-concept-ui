@@ -774,22 +774,25 @@ pub fn play_glyph_offset(icon: Icon, icon_size: f32) -> Vec2 {
     }
 }
 
-/// The app's mark, the same picture as the app icon: the polished green
-/// disc with the play triangle, rasterised once per size by
-/// `util::app_icon_rgba` and drawn wherever the app shows its logo.
+/// The main mark stays in colour outside the customisable header.
 pub fn logo(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
+    draw_mark(ui, center, diameter, crate::util::Mark::Colour);
+}
+
+pub(crate) fn draw_mark(
+    ui: &egui::Ui,
+    center: egui::Pos2,
+    diameter: f32,
+    mark: crate::util::Mark,
+) {
     let ppp = ui.ctx().pixels_per_point();
-    // The raster keeps two pixels of margin on each side of the disc.
-    let pixels = (diameter * ppp).round() as usize + 4;
-    let id = egui::Id::unique(("spotifast-logo", pixels));
+    let pixels = (diameter * ppp).round().max(1.) as usize;
+    let id = egui::Id::unique(("spotifast-logo", pixels, mark));
     let texture = ui
         .ctx()
         .data(|data| data.get_temp::<egui::TextureHandle>(id))
         .unwrap_or_else(|| {
-            let image = egui::ColorImage::from_rgba_unmultiplied(
-                [pixels, pixels],
-                &crate::util::app_icon_rgba(pixels),
-            );
+            let image = mark.image(pixels);
             let texture =
                 ui.ctx()
                     .load_texture("spotifast-logo", image, egui::TextureOptions::LINEAR);
@@ -1245,16 +1248,16 @@ pub(crate) mod tests {
             .values()
             .flat_map(|deltas| deltas.iter())
             .find_map(|delta| match &delta.image {
-                egui::ImageData::Color(image) if image.resolution() == [84, 84] => {
+                egui::ImageData::Color(image) if image.resolution() == [80, 80] => {
                     Some(image.clone())
                 }
                 _ => None,
             })
             .expect("the logo's texture");
-        let icon = crate::util::app_icon_rgba(84);
+        let icon = crate::util::app_icon_rgba(80);
         for (x, y) in [(42, 10), (47, 42), (42, 4)] {
-            let expected = &icon[(y * 84 + x) * 4..(y * 84 + x) * 4 + 4];
-            let got = uploaded.pixels()[y * 84 + x].to_srgba_unmultiplied();
+            let expected = &icon[(y * 80 + x) * 4..(y * 80 + x) * 4 + 4];
+            let got = uploaded.pixels()[y * 80 + x].to_srgba_unmultiplied();
             assert_eq!(&got[..], expected, "pixel {x},{y}");
         }
         output.textures_delta.clear();

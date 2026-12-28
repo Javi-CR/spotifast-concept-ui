@@ -410,7 +410,7 @@ main fields are:
 | `winamp_show_taskbar` | `true` | Windows since 0.8.0, and Linux X11 sessions: show the Winamp window's taskbar button; the main window always keeps its button. Wayland and macOS ignore it |
 | `custom_titlebar` | `false` | Linux only. Windows uses an integrated navigation and title bar. |
 | `page_text_scale` | 1.0 | Windows page text size (0.8–1.2), independent of header and cover sizes. |
-| `surfaces` | Graphite, Mica | Windows appearance settings for material, window and content colours, transparency, card opacity and text. Restore appearance selects dark mode and Graphite. |
+| `surfaces` | Graphite, Acrylic | Windows appearance settings for material, window and content colours, transparency, card opacity and text. The `header_logo` field selects `colour`, `white` or `black` for the top-left logo alone. Restore appearance selects dark mode, Graphite and the colour logo. |
 | `skin` | `Spotifast Wide` | File or folder name in the skins folder, or `Spotifast Tall` or `Spotifast Wide`; blank uses the built-in Winamp skin |
 | `random_skin` | `false` | Since 0.11.0: pick a different skin (built-in or installed) each time the mini player opens; `skin` holds the one picked |
 | `skin_scale` | by display | Screen pixels per skin pixel, 1 to 4 |
@@ -436,11 +436,11 @@ main fields are:
 | `lyrics_milkdrop` | `false` | MilkDrop rather than the cover's art behind full screen lyrics |
 | `milkdrop_size` | `640, 480` | The MilkDrop window's size in points |
 | `keep_playing_in_background` | `true` | Close to tray |
-| `tray_icon` | `colour` | Linux and Windows: the tray icon in `colour`, or in `white` or `black` to match the panel or taskbar. macOS ignores it: the menu bar draws its icon black or white to match itself |
+| `tray_icon` | `colour` | Linux supports `colour`, `white` or `black`. Windows always uses the colour logo in the tray and taskbar. macOS ignores it: the menu bar draws its icon black or white to match itself |
 | `mac_notch_widget` | `false` | Show interactive Now Playing widget when hovering over the MacBook notch (macOS only) |
 | `mac_show_in_dock` | `true` | macOS only: show Spotifast in the Dock and Cmd+Tab. `false` keeps it in the menu bar only; the menu-bar icon always stays |
-| `check_for_updates` | `true` | Ask GitHub once a day for a newer release |
-| `update_automatically` | `true` | Download a newer release on the same major version in the background and install it at the next start. Replaces `download_updates_automatically` (off by default, downloads only), which is no longer read |
+| `check_for_updates` | `false` | Ask GitHub once a day for a newer release |
+| `update_automatically` | `false` | Download a newer release on the same major version in the background and install it at the next start. Replaces `download_updates_automatically` (off by default, downloads only), which is no longer read |
 | `newest_run` | none | The newest version that ran on this computer, so a person who went back to an older one is not updated past it on its own. Kept by the app, not a preference |
 | `web_client_id` | none | The Client ID you got by registering Spotifast, which it signs in with |
 | `personal_app_nudge_at` | none | Legacy daily-reminder timestamp, retained for older releases |
