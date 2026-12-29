@@ -397,7 +397,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
             Control::HeaderLogo,
             RowText::new(
                 gettext(locale, "Title bar logo"),
-                gettext(locale, "Only changes the logo next to Spotifast in the top left."),
+                gettext(locale, "Automatic chooses a white or black logo for the title bar."),
             ),
         ),
         (
@@ -409,7 +409,10 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
         ),
         (
             Control::Foreground,
-            RowText::new(gettext(locale, "Text and icons"), ""),
+            RowText::new(
+                gettext(locale, "Text and icons"),
+                gettext(locale, "Colours adapt to each background for readability."),
+            ),
         ),
         (
             Control::TextColor,
@@ -419,7 +422,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
             Control::Reset,
             RowText::new(
                 gettext(locale, "Restore appearance"),
-                gettext(locale, "Reset background, card and text colours."),
+                gettext(locale, "Restore system mode, background, logo and colours."),
             ),
         ),
     ];
@@ -489,7 +492,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
                         }
                         Control::Scheme => {
                             let options = themes.each_ref().map(|(v, n)| (*v, n.as_ref()));
-                            let count = if s.material == Material::Off { 2 } else { 3 };
+                            let count = if glass || s.colors == Colors::Neutral { 3 } else { 2 };
                             pick(ui, "colours", &mut s.colors, &options[..count]);
                         }
                         Control::Combination => combinations(ui, &p, locale, &mut s),
@@ -531,11 +534,18 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(6., 6.);
                                 for (mark, label) in choices.into_iter().rev() {
-                                    if theme::soft_button(ui, &p, None, &label, s.header_logo == mark)
-                                        .clicked()
+                                    let active = !s.automatic_logo && s.header_logo == mark;
+                                    if theme::soft_button(ui, &p, None, &label, active).clicked()
                                     {
                                         s.header_logo = mark;
+                                        s.automatic_logo = false;
                                     }
+                                }
+                                let automatic = gettext(locale, "Automatic");
+                                if theme::soft_button(ui, &p, None, &automatic, s.automatic_logo)
+                                    .clicked()
+                                {
+                                    s.automatic_logo = true;
                                 }
                             });
                         }
@@ -561,7 +571,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
                             .clicked();
                         }
                     };
-                    if matches!(field, Control::Combination | Control::TextColor) {
+                    if matches!(field, Control::Combination | Control::TextColor | Control::HeaderLogo) {
                         super::filtered_row_sized(ui, &p, needle, title, row, 420., control);
                     } else {
                         filtered_row(ui, &p, needle, title, row, control);
@@ -572,7 +582,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
     });
     if reset {
         s = Surfaces::default();
-        mode = ThemeChoice::Dark;
+        mode = ThemeChoice::default();
     }
     if mode != app.settings.theme {
         app.actions.push(Action::SetTheme(mode));

@@ -4200,6 +4200,18 @@ pub fn setting_row_sized(
     if !description.is_empty() {
         item = item.description(description);
     }
+    // At narrow widths the label cannot fit beside the reserved control.
+    // Stack directly instead of repeatedly measuring a wrapped control.
+    if cfg!(windows) && ui.available_width() < reserved + 156.0 {
+        item.show_note(ui);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.set_min_width(reserved);
+            control(ui);
+        });
+        ui.add_space(10.0);
+        return;
+    }
     item.show(ui, |ui| {
         ui.set_min_width(reserved);
         control(ui);

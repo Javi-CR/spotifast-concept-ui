@@ -631,7 +631,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }),
         );
     let response = panel.show(ui, |ui| {
-        if cfg!(windows) && palette.dark != ui.visuals().dark_mode {
+        if cfg!(windows) {
             theme::apply_local(ui, &palette);
         }
         let art_rect = expanded_art.then(|| expanded_art_rect(ui));
@@ -1117,6 +1117,9 @@ pub(super) fn rail(app: &mut App, ui: &mut egui::Ui) {
         .show_separator_line(false)
         .frame(Frame::new().inner_margin(Margin::symmetric(12, 10)))
         .show(ui, |ui| {
+            if cfg!(windows) {
+                theme::apply_local(ui, &p);
+            }
             ui.spacing_mut().item_spacing.y = 6.;
             for (icon, name, selected) in [
                 (Icon::House, "Home", app.page() == &Page::Home),

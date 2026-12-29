@@ -15,13 +15,45 @@ pub(super) fn panel_fill(original: Color32) -> Color32 {
     }
 }
 
+// Paint only the frame around the rounded content. Painting underneath it
+// would combine the alpha of the two independently adjustable surfaces.
+fn surround(frame: Rect, hole: Rect, color: Color32) -> egui::Shape {
+    let mut mesh = egui::Mesh::default();
+    let mut strip = |a, b| {
+        let rect = Rect::from_min_max(a, b);
+        if rect.is_positive() {
+            mesh.add_colored_rect(rect, color);
+        }
+    };
+    strip(frame.min, pos2(frame.right(), hole.top()));
+    strip(pos2(frame.left(), hole.bottom()), frame.max);
+    strip(pos2(frame.left(), hole.top()), hole.left_bottom());
+    strip(hole.right_top(), pos2(frame.right(), hole.bottom()));
+    let r = f32::from(RADIUS).min(hole.width() * 0.5).min(hole.height() * 0.5);
+    for (corner, x, y) in [
+        (hole.left_top(), 1., 1.),
+        (hole.left_bottom(), 1., -1.),
+        (hole.right_top(), -1., 1.),
+        (hole.right_bottom(), -1., -1.),
+    ] {
+        let start = mesh.vertices.len() as u32;
+        mesh.colored_vertex(corner, color);
+        for i in 0..=12 {
+            let (sin, cos) = (std::f32::consts::FRAC_PI_2 * i as f32 / 12.).sin_cos();
+            mesh.colored_vertex(corner + vec2(x * r * (1. - cos), y * r * (1. - sin)), color);
+            if i > 0 {
+                mesh.add_triangle(start, start + i, start + i + 1);
+            }
+        }
+    }
+    egui::Shape::mesh(mesh)
+}
+
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
-    let available = ui
-        .ctx()
-        .data(|data| data.get_temp::<bool>(Id::unique("system-backdrop")))
-        .unwrap_or(false);
+    let available = crate::surfaces::Surfaces::backdrop_available(ui.ctx());
     let [outer, inner] = app.settings.surfaces.layers(&app.palette, available);
-    ui.painter().rect_filled(ui.max_rect(), 0., outer);
+    let frame = ui.max_rect();
+    let background = ui.painter().add(egui::Shape::Noop);
 
     // Reserve the row first, but lay it out after the sidebar has handled
     // this frame's drag and any width constraints from the other panels.
@@ -37,31 +69,34 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
 
     // The original transport assumes at least the minimum window width.
     // At smaller sizes keep it below both columns without scaling its controls.
-    let sidebar = if app.settings.sidebar_visible {
-        app.settings
-            .sidebar_width
-            .max(super::sidebar::minimum_width(ui, app.locale))
+    let minimum = super::sidebar::minimum_width(ui, app.locale);
+    let right = app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel;
+    let compact = right && matches!(app.page(), crate::model::Page::Settings)
+        && ui.available_width() < minimum + crate::theme::SIDE_PANEL_MIN_WIDTH
+            + super::topbar::least_width(ui.ctx()) + 2. * GUTTER;
+    let expanded = app.settings.sidebar_visible && !compact;
+    let sidebar = if expanded {
+        app.settings.sidebar_width.max(minimum)
     } else {
         super::sidebar::RAIL_WIDTH
     };
     let embedded = ui.available_width() - sidebar - 2. * GUTTER >= crate::window::MAIN_MIN_SIZE[0];
+    let content_palette = app.palette;
+    app.palette = app.settings.surfaces.chrome(content_palette, ui.ctx());
     if !embedded {
         super::player_bar::show(app, ui);
     }
-    let content_palette = app.palette;
-    app.palette = app.settings.surfaces.chrome(content_palette);
-    if app.palette.dark != content_palette.dark {
-        crate::theme::apply_local(&mut header, &app.palette);
-    }
-    if app.settings.sidebar_visible {
+    crate::theme::apply_local(&mut header, &app.palette);
+    if expanded {
         super::sidebar::show(app, ui);
     } else {
         super::sidebar::rail(app, ui);
     }
     let mut bounds = ui.available_rect_before_wrap().shrink(GUTTER);
     bounds.min.y -= GUTTER - 2.;
+    ui.painter().set(background, surround(frame, bounds, outer));
     crate::theme::with_text_scale(0.9, || {
-        super::topbar::show_at(app, &mut header, bounds.left())
+        super::topbar::show_at(app, &mut header, bounds.left(), compact)
     });
     app.palette = content_palette;
     ui.painter().rect_filled(bounds, RADIUS, inner);

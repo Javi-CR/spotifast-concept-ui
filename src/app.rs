@@ -6716,7 +6716,10 @@ impl App {
                 Palette::light()
             }
         });
-        let palette = self.settings.surfaces.apply(palette);
+        let palette = self.settings.surfaces.apply_with_backdrop(
+            palette,
+            cfg!(windows) && crate::surfaces::Surfaces::backdrop_available(ctx),
+        );
         if self.applied_dark != Some(dark) || self.palette != palette {
             // The first colours need no reveal, and the mini player's window
             // is drawn by its skin.
@@ -6730,14 +6733,23 @@ impl App {
                     return;
                 }
             }
+            let retint = self.palette.dark != palette.dark;
             self.palette = palette;
             theme::apply(ctx, &self.palette);
             crate::motion::apply(ctx, self.motion.reduced());
             self.applied_dark = Some(dark);
-            self.accents.clear();
-            self.accent_pending.clear();
-            self.accent_missing.clear();
-            self.accent_failed.clear();
+            // Tint depends only on the dark/light base. Slider movements
+            // must not restart cover reads or reset their retry backoff.
+            if retint {
+                self.accents.retain(|url, tint| {
+                    if let Some(&color) = self.art_palettes.get(url).and_then(|colors| colors.first()) {
+                        *tint = palette.tint_from_art(color);
+                        true
+                    } else {
+                        false
+                    }
+                });
+            }
         }
     }
 

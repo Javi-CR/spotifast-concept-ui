@@ -1644,7 +1644,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             }
             // Settings filtered down to the automatic update switch.
             "settings-updates" => {
-                app.winamp.demo_settings_filter = Some("Update automatically".into());
+                app.winamp.demo_settings_filter =
+                    Some(crate::i18n::gettext(app.locale, "Update automatically").into_owned());
             }
             // The update window of a copy that can't update itself, for
             // each way Spotifast is installed.

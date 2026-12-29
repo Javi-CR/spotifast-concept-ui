@@ -263,10 +263,10 @@ fn nav_button(
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let left = ui.cursor().left();
-    show_at(app, ui, left);
+    show_at(app, ui, left, false);
 }
 
-pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
+pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32, compact: bool) {
     let palette = app.palette;
     let locale = app.locale;
     let width = ui.available_width();
@@ -312,24 +312,34 @@ pub(super) fn show_at(app: &mut App, ui: &mut egui::Ui, body_left: f32) {
             if cfg!(windows) {
                 // Keep the three navigation buttons together as the live
                 // divider moves. The collapsed rail centres the toggle on Home.
-                if app.settings.sidebar_visible {
+                if app.settings.sidebar_visible && !compact {
                     ui.add_space(23.);
                     let sidebar = body_left - super::desktop::GUTTER - ui.max_rect().left();
                     brand(
                         ui,
                         &palette,
                         (sidebar - 24.).max(96.),
-                        app.settings.surfaces.header_logo,
+                        if app.settings.surfaces.automatic_logo {
+                            if palette.dark {
+                                crate::util::Mark::White
+                            } else {
+                                crate::util::Mark::Black
+                            }
+                        } else {
+                            app.settings.surfaces.header_logo
+                        },
                     );
                 } else {
                     ui.add_space((super::sidebar::RAIL_WIDTH - 28.) / 2.);
                 }
-                let tip = if app.settings.sidebar_visible {
+                let tip = if compact {
+                    gettext(locale, "Widen the window to expand the library")
+                } else if app.settings.sidebar_visible {
                     gettext(locale, "Hide sidebar (Ctrl+B)")
                 } else {
                     gettext(locale, "Show sidebar (Ctrl+B)")
                 };
-                if nav_button(ui, &palette, Icon::PanelLeft, true, &tip).clicked() {
+                if nav_button(ui, &palette, Icon::PanelLeft, !compact, &tip).clicked() {
                     app.actions.push(Action::ToggleSidebar);
                 }
             } else {

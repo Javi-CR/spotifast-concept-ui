@@ -1663,7 +1663,7 @@ impl eframe::App for Shell {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             let next = Backdrop {
                 material: self.app.settings.surfaces.material,
-                dark: self.app.palette.dark,
+                dark: ctx.theme() == egui::Theme::Dark,
             };
             if self.backdrop != Some(next)
                 && let Ok(handle) = frame.window_handle()
@@ -1671,6 +1671,7 @@ impl eframe::App for Shell {
             {
                 let available = next.apply(window);
                 ctx.data_mut(|d| d.insert_temp(egui::Id::unique("system-backdrop"), available));
+                ctx.request_repaint();
                 self.backdrop = Some(next);
             }
         }

@@ -4283,7 +4283,7 @@ msgid "Text and icon colour"
 msgstr ""
 
 #: src/ui/settings/surfaces.rs
-msgid "Reset background, card and text colours."
+msgid "Restore system mode, background, logo and colours."
 msgstr ""
 
 #: src/ui/settings/surfaces.rs
@@ -4394,5 +4394,17 @@ msgid "Title bar logo"
 msgstr ""
 
 #: src/ui/settings/surfaces.rs
-msgid "Only changes the logo next to Spotifast in the top left."
+msgid "Automatic chooses a white or black logo for the title bar."
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Automatic"
+msgstr ""
+
+#: src/ui/settings/surfaces.rs
+msgid "Colours adapt to each background for readability."
+msgstr ""
+
+#: src/ui/topbar.rs
+msgid "Widen the window to expand the library"
 msgstr ""

@@ -41,6 +41,7 @@ impl Default for Layer {
 #[serde(default)]
 pub struct Surfaces {
     pub header_logo: crate::util::Mark,
+    pub automatic_logo: bool,
     pub material: Material,
     pub colors: Colors,
     pub preset: usize,
@@ -58,6 +59,7 @@ impl Default for Surfaces {
     fn default() -> Self {
         Self {
             header_logo: crate::util::Mark::Colour,
+            automatic_logo: false,
             material: Material::Acrylic,
             colors: Colors::Preset,
             preset: 0,
@@ -100,9 +102,37 @@ fn rgb([r, g, b]: [u8; 3]) -> Color32 {
 }
 
 // Relative luminance where white and black have equal contrast.
-pub(crate) fn dark_background(color: Color32) -> bool {
+fn luminance(color: Color32) -> f32 {
     let c = egui::Rgba::from(color);
-    0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b() < 0.179
+    0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
+}
+
+pub(crate) fn dark_background(color: Color32) -> bool {
+    luminance(color) < 0.179
+}
+
+// Move only as far as necessary towards the more legible endpoint.
+// Keep the user's original RGB in settings so changing backgrounds is reversible.
+fn readable(ink: Color32, background: Color32, ratio: f32) -> Color32 {
+    let bg = luminance(background) + 0.05;
+    let enough = |color| {
+        let fg = luminance(color) + 0.05;
+        fg.max(bg) >= ratio * fg.min(bg)
+    };
+    if enough(ink) {
+        return ink;
+    }
+    let end = if dark_background(background) { Color32::WHITE } else { Color32::BLACK };
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..8 {
+        let mid = (lo + hi) * 0.5;
+        if enough(ink.lerp_to_gamma(end, mid)) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    ink.lerp_to_gamma(end, hi)
 }
 
 fn tone(color: [u8; 3], intensity: u8, dark: bool) -> Color32 {
@@ -112,7 +142,7 @@ fn tone(color: [u8; 3], intensity: u8, dark: bool) -> Color32 {
     } else {
         Color32::from_gray(245)
     };
-    neutral.lerp_to_gamma(color, 0.35 + 0.65 * fraction(intensity))
+    neutral.lerp_to_gamma(color, fraction(intensity))
 }
 
 impl Surfaces {
@@ -135,7 +165,11 @@ impl Surfaces {
         })
     }
 
-    pub fn apply(&self, mut p: Palette) -> Palette {
+    pub fn apply(&self, p: Palette) -> Palette {
+        self.apply_with_backdrop(p, false)
+    }
+
+    pub(crate) fn apply_with_backdrop(&self, mut p: Palette, available: bool) -> Palette {
         if !cfg!(windows) {
             return p;
         }
@@ -145,16 +179,29 @@ impl Surfaces {
             Colors::Neutral if p.dark => [rgb([15, 17, 20]), rgb([21, 24, 28])],
             Colors::Neutral => [rgb([248, 249, 251]), Color32::WHITE],
         };
-        let background = p.window;
+        // DWM chooses the tint from the requested OS theme. Its live pixels
+        // are unavailable, so use the theme's opaque base as an estimate.
+        let base = if p.dark { Palette::dark() } else { Palette::light() };
+        let [_, inner] = self.layers(&p, available);
+        let background = base.window.lerp_to_gamma(p.window, f32::from(inner.a()) / 255.);
         self.foreground(p, background)
     }
 
-    pub(crate) fn chrome(&self, p: Palette) -> Palette {
-        self.foreground(p, p.panel)
+    pub(crate) fn chrome(&self, p: Palette, ctx: &egui::Context) -> Palette {
+        let dark = ctx.theme() == egui::Theme::Dark;
+        let base = if dark { Palette::dark() } else { Palette::light() };
+        let [outer, _] = self.layers(&p, Self::backdrop_available(ctx));
+        let background = base.panel.lerp_to_gamma(p.panel, f32::from(outer.a()) / 255.);
+        self.foreground(p, background)
+    }
+
+    pub(crate) fn backdrop_available(ctx: &egui::Context) -> bool {
+        ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("system-backdrop")))
+            .unwrap_or(false)
     }
 
     fn foreground(&self, mut p: Palette, background: Color32) -> Palette {
-        if self.colors == Colors::Custom && dark_background(background) != p.dark {
+        if dark_background(background) != p.dark {
             let (panel, window) = (p.panel, p.window);
             p = if p.dark {
                 Palette::light()
@@ -168,15 +215,18 @@ impl Surfaces {
         if self.custom_text {
             p.text = rgb(self.text);
             p.accent = p.text;
-            p.on_accent = if dark_background(p.text) {
-                Color32::WHITE
-            } else {
-                Color32::BLACK
-            };
-            p.accent_hover = p.text.lerp_to_gamma(p.on_accent, 0.12);
-            p.secondary = p.text.gamma_multiply(0.76);
-            p.dim = p.text.gamma_multiply(0.58);
+            p.secondary = background.lerp_to_gamma(p.text, 0.76);
+            p.dim = background.lerp_to_gamma(p.text, 0.58);
         }
+        p.text = readable(p.text, background, 4.5);
+        p.secondary = readable(p.secondary, background, 4.5);
+        p.dim = readable(p.dim, background, 3.);
+        p.accent = readable(p.accent, background, 4.5);
+        p.on_accent = readable(p.on_accent, p.accent, 4.5);
+        if self.custom_text {
+            p.accent_hover = p.accent.lerp_to_gamma(p.on_accent, 0.12);
+        }
+        p.accent_hover = readable(p.accent_hover, background, 3.);
         let opacity = fraction(self.card_opacity);
         let card = |scale: f32| {
             Color32::from_rgba_unmultiplied(128, 128, 128, (255. * opacity * scale).round() as u8)

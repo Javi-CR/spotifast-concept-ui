@@ -116,7 +116,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     widgets::drag_ghost(ctx, &app.palette, app.locale);
     toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
     let caption_palette = if cfg!(windows) {
-        app.settings.surfaces.chrome(app.palette)
+        app.settings.surfaces.chrome(app.palette, ctx)
     } else {
         app.palette
     };

@@ -51,7 +51,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 /// An embedded player shares the content background and its lower corners.
 pub(super) fn draw(app: &mut App, ui: &mut egui::Ui, body_alpha: Option<u8>) {
     let palette = app.palette;
-    let fill = eased_fill(ui.ctx(), palette.panel, app.now_playing_tint());
+    let base = if body_alpha.is_some() {
+        palette.window
+    } else {
+        palette.panel
+    };
+    let fill = eased_fill(ui.ctx(), base, app.now_playing_tint());
     let radius = if body_alpha.is_some() {
         super::desktop::RADIUS
     } else {
@@ -951,13 +956,20 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     }
 
     let disc = slot(widths[2]);
+    let glyph = if !cfg!(windows) {
+        palette.window
+    } else if crate::surfaces::dark_background(palette.text) {
+        Color32::WHITE
+    } else {
+        Color32::BLACK
+    };
     if transport_shows_spinner(app, now) {
         let mut cell = centered(ui, disc);
         theme::circle_spinner(
             &mut cell,
             36.0,
             palette.text,
-            palette.window,
+            glyph,
             &gettext(app.locale, "Loading…"),
         );
     } else {
@@ -976,7 +988,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
             36.0,
             palette.text,
             hover,
-            palette.window,
+            glyph,
             &if playing {
                 gettext(app.locale, "Pause")
             } else {
