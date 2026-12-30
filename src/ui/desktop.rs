@@ -52,7 +52,7 @@ fn surround(frame: Rect, hole: Rect, color: Color32) -> egui::Shape {
 pub(super) fn show(app: &mut App, ui: &mut Ui) {
     let available = crate::surfaces::Surfaces::backdrop_available(ui.ctx());
     let [outer, inner] = app.settings.surfaces.layers(&app.palette, available);
-    let frame = ui.max_rect();
+    let mut frame = ui.max_rect();
     let background = ui.painter().add(egui::Shape::Noop);
 
     // Reserve the row first, but lay it out after the sidebar has handled
@@ -84,7 +84,9 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     let content_palette = app.palette;
     app.palette = app.settings.surfaces.chrome(content_palette, ui.ctx());
     if !embedded {
-        super::player_bar::show(app, ui);
+        // The full-width player paints its own tinted slice of the frame.
+        super::player_bar::draw(app, ui, super::player_bar::BarSurface::Window(outer.a()));
+        frame.max.y = ui.available_rect_before_wrap().bottom();
     }
     crate::theme::apply_local(&mut header, &app.palette);
     if expanded {
@@ -113,7 +115,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     );
     body.shrink_clip_rect(content);
     if embedded {
-        super::player_bar::draw(app, &mut body, Some(inner.a()));
+        super::player_bar::draw(app, &mut body, super::player_bar::BarSurface::Content(inner.a()));
     }
     super::pages(app, &mut body);
 }

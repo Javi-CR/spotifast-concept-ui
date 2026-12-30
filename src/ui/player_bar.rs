@@ -45,32 +45,30 @@ pub(crate) fn end_tint_session(ctx: &egui::Context) {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    draw(app, ui, None);
+    draw(app, ui, BarSurface::Window(255));
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum BarSurface {
+    Window(u8),
+    Content(u8),
 }
 
 /// An embedded player shares the content background and its lower corners.
-pub(super) fn draw(app: &mut App, ui: &mut egui::Ui, body_alpha: Option<u8>) {
+pub(super) fn draw(app: &mut App, ui: &mut egui::Ui, surface: BarSurface) {
     let palette = app.palette;
-    let base = if body_alpha.is_some() {
-        palette.window
-    } else {
-        palette.panel
+    let (base, radius, opacity) = match surface {
+        BarSurface::Window(alpha) => (palette.panel, 0, f32::from(alpha) / 255.),
+        BarSurface::Content(alpha) => (palette.window, super::desktop::RADIUS, 0.18 * f32::from(alpha) / 255.),
     };
     let fill = eased_fill(ui.ctx(), base, app.now_playing_tint());
-    let radius = if body_alpha.is_some() {
-        super::desktop::RADIUS
-    } else {
-        0
-    };
     egui::Panel::bottom("player-bar")
         .exact_size(theme::PLAYER_BAR_HEIGHT)
         .resizable(false)
         .show_separator_line(false)
         .frame(
             Frame::new()
-                .fill(body_alpha.map_or(fill, |opacity| {
-                    fill.gamma_multiply(0.18 * f32::from(opacity) / 255.)
-                }))
+                .fill(fill.gamma_multiply(opacity))
                 .corner_radius(egui::CornerRadius {
                     sw: radius,
                     se: radius,

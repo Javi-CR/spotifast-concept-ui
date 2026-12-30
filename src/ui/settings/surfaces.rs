@@ -101,6 +101,26 @@ fn hex(rgb: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])
 }
 
+fn parse_hex(value: &str) -> Option<[u8; 3]> {
+    let value = value.trim();
+    let digits = value.strip_prefix('#').unwrap_or(value);
+    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let [_, r, g, b] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some([r, g, b])
+}
+
+#[test]
+fn hex_requires_six_valid_digits_without_truncation() {
+    for valid in ["#312E81", "312e81", " #312e81 "] {
+        assert_eq!(parse_hex(valid), Some([49, 46, 129]));
+    }
+    for invalid in ["", "#GG00ZZ", "#123", "#312E8100", "##123456", "+12345"] {
+        assert_eq!(parse_hex(invalid), None);
+    }
+}
+
 // Use display RGB here so the picked colour matches the painted gradients.
 fn spectrum_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
     egui::ecolor::rgb_from_hsv((h, s, v)).map(|c| (c * 255.).round() as u8)
@@ -202,6 +222,7 @@ fn colour_picker(ui: &mut Ui, p: &Palette, locale: Locale, rgb: &mut [u8; 3]) {
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                 ui.set_width(232.);
                 ui.spacing_mut().item_spacing.y = 8.;
+                let mut invalid = false;
                 ui.horizontal(|ui| {
                     let (preview, _) = ui.allocate_exact_size(vec2(60., 30.), Sense::hover());
                     ui.painter().rect_filled(
@@ -216,17 +237,16 @@ fn colour_picker(ui: &mut Ui, p: &Palette, locale: Locale, rgb: &mut [u8; 3]) {
                     let edit = ui.add(
                         egui::TextEdit::singleline(&mut value)
                             .desired_width(104.)
-                            .char_limit(7)
+                            .char_limit(32)
                             .font(theme::medium(14.)),
                     );
-                    if edit.changed() {
-                        let digits = value.trim().trim_start_matches('#');
-                        if digits.len() == 6
-                            && let Ok(n) = u32::from_str_radix(digits, 16)
-                        {
-                            let [_, r, g, b] = n.to_be_bytes();
-                            *rgb = [r, g, b];
-                        }
+                    let parsed = parse_hex(&value);
+                    invalid = parsed.is_none();
+                    if edit.changed() && let Some(color) = parsed {
+                        *rgb = color;
+                    }
+                    if invalid && edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        edit.request_focus();
                     }
                     // has_focus reads the same egui context that data_mut locks.
                     let focused = edit.has_focus();
@@ -259,6 +279,11 @@ fn colour_picker(ui: &mut Ui, p: &Palette, locale: Locale, rgb: &mut [u8; 3]) {
                     }
                 });
                 colour_spectrum(ui, rgb);
+                if invalid {
+                    ui.colored_label(neutral.danger, gettext(locale, "Invalid colour. Use #RRGGBB."));
+                } else {
+                    ui.label(egui::RichText::new("#RRGGBB").color(neutral.secondary));
+                }
             });
         });
 }
@@ -526,26 +551,25 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, needle: &str) -> bool {
                         Control::BodyStrength => percent(ui, &p, &mut s.body.intensity),
                         Control::HeaderLogo => {
                             use crate::util::Mark;
-                            let choices = [
-                                (Mark::Colour, pgettext(locale, "tray icon", "Colour")),
-                                (Mark::White, pgettext(locale, "tray icon", "White")),
-                                (Mark::Black, pgettext(locale, "tray icon", "Black")),
+                            let mut choices = [
+                                (None, gettext(locale, "Automatic")),
+                                (Some(Mark::Colour), pgettext(locale, "tray icon", "Colour")),
+                                (Some(Mark::White), pgettext(locale, "tray icon", "White")),
+                                (Some(Mark::Black), pgettext(locale, "tray icon", "Black")),
                             ];
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(6., 6.);
-                                for (mark, label) in choices.into_iter().rev() {
-                                    let active = !s.automatic_logo && s.header_logo == mark;
-                                    if theme::soft_button(ui, &p, None, &label, active).clicked()
-                                    {
-                                        s.header_logo = mark;
-                                        s.automatic_logo = false;
-                                    }
+                                if ui.layout().prefer_right_to_left() {
+                                    choices.reverse();
                                 }
-                                let automatic = gettext(locale, "Automatic");
-                                if theme::soft_button(ui, &p, None, &automatic, s.automatic_logo)
-                                    .clicked()
-                                {
-                                    s.automatic_logo = true;
+                                for (mark, label) in choices {
+                                    let active = (!s.automatic_logo).then_some(s.header_logo) == mark;
+                                    if theme::soft_button(ui, &p, None, &label, active).clicked() {
+                                        s.automatic_logo = mark.is_none();
+                                        if let Some(mark) = mark {
+                                            s.header_logo = mark;
+                                        }
+                                    }
                                 }
                             });
                         }

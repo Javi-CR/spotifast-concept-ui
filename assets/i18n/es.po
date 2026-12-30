@@ -4626,6 +4626,10 @@ msgid "Automatic"
 msgstr "Automático"
 
 #: src/ui/settings/surfaces.rs
+msgid "Invalid colour. Use #RRGGBB."
+msgstr "Color inválido. Usa #RRGGBB."
+
+#: src/ui/settings/surfaces.rs
 msgid "Colours adapt to each background for readability."
 msgstr "Los colores se ajustan a cada fondo para facilitar la lectura."
 

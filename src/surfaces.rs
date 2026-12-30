@@ -179,19 +179,15 @@ impl Surfaces {
             Colors::Neutral if p.dark => [rgb([15, 17, 20]), rgb([21, 24, 28])],
             Colors::Neutral => [rgb([248, 249, 251]), Color32::WHITE],
         };
-        // DWM chooses the tint from the requested OS theme. Its live pixels
-        // are unavailable, so use the theme's opaque base as an estimate.
-        let base = if p.dark { Palette::dark() } else { Palette::light() };
         let [_, inner] = self.layers(&p, available);
-        let background = base.window.lerp_to_gamma(p.window, f32::from(inner.a()) / 255.);
+        let background = acrylic_background(p.window, inner.a(), p.dark);
         self.foreground(p, background)
     }
 
     pub(crate) fn chrome(&self, p: Palette, ctx: &egui::Context) -> Palette {
         let dark = ctx.theme() == egui::Theme::Dark;
-        let base = if dark { Palette::dark() } else { Palette::light() };
         let [outer, _] = self.layers(&p, Self::backdrop_available(ctx));
-        let background = base.panel.lerp_to_gamma(p.panel, f32::from(outer.a()) / 255.);
+        let background = acrylic_background(p.panel, outer.a(), dark);
         self.foreground(p, background)
     }
 
@@ -212,6 +208,19 @@ impl Surfaces {
             p.window = window;
         }
         p.tint = Color32::TRANSPARENT;
+        // Check ink against the card and the control on top of it as well
+        // as the bare background. Keep all three on the same side of the
+        // black/white crossover, even at maximum card opacity.
+        let opacity = fraction(self.card_opacity);
+        let shade = if p.dark { 112 } else { 128 };
+        let overlay = Color32::from_gray(shade);
+        let stacked = background.lerp_to_gamma(overlay, 0.65 * opacity)
+            .lerp_to_gamma(overlay, opacity);
+        let background = if (luminance(stacked) > luminance(background)) == p.dark {
+            stacked
+        } else {
+            background
+        };
         if self.custom_text {
             p.text = rgb(self.text);
             p.accent = p.text;
@@ -227,9 +236,8 @@ impl Surfaces {
             p.accent_hover = p.accent.lerp_to_gamma(p.on_accent, 0.12);
         }
         p.accent_hover = readable(p.accent_hover, background, 3.);
-        let opacity = fraction(self.card_opacity);
         let card = |scale: f32| {
-            Color32::from_rgba_unmultiplied(128, 128, 128, (255. * opacity * scale).round() as u8)
+            Color32::from_rgba_unmultiplied(shade, shade, shade, (255. * opacity * scale).round() as u8)
         };
         p.surface = card(0.65);
         p.surface_hover = card(0.85);
@@ -261,9 +269,40 @@ impl Surfaces {
     }
 }
 
+// DWM does not expose the pixels behind acrylic. Allow for the brighter
+// dark material and darker light material seen through a clear window.
+fn acrylic_background(color: Color32, alpha: u8, dark: bool) -> Color32 {
+    Color32::from_gray(if dark { 88 } else { 208 })
+        .lerp_to_gamma(color, f32::from(alpha) / 255.)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_ink_remains_readable_on_acrylic_and_stacked_cards() {
+        for (base, text) in [(Palette::dark(), [10, 26, 35]), (Palette::light(), [255; 3])] {
+            let background = acrylic_background(base.window, 0, base.dark);
+            for card_opacity in [0, 25, 100] {
+                let s = Surfaces { custom_text: true, text, card_opacity, ..Default::default() };
+                let p = s.foreground(base, background);
+                let over = |bg: Color32, layer: Color32| {
+                    let [r, g, b, a] = layer.to_srgba_unmultiplied();
+                    bg.lerp_to_gamma(rgb([r, g, b]), f32::from(a) / 255.)
+                };
+                let card = over(background, p.surface);
+                for bg in [background, card, over(card, p.surface), over(card, p.surface_active)] {
+                    for ink in [p.text, p.secondary, p.accent] {
+                        let a = luminance(bg) + 0.05;
+                        let b = luminance(ink) + 0.05;
+                        assert!(a.max(b) / a.min(b) >= 4.5, "{ink:?} on {bg:?}");
+                    }
+                }
+                assert_eq!(s.text, text);
+            }
+        }
+    }
 
     #[test]
     fn graphite_matches_original_dark_and_preserves_light() {
